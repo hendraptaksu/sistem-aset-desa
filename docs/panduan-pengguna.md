@@ -47,17 +47,24 @@ menampilkan pratinjau sebelum menyimpan.
 
 ### 2.1 Terima Uang
 
-Dipakai untuk uang masuk ke kas/bank: parkir, sesari, punia, kios, setoran modal,
-dan sejenisnya.
+Dipakai untuk uang masuk ke kas/bank: parkir, sesari, punia, kios, pelunasan
+piutang, setoran modal, dan sejenisnya.
 
 1. Buka **Transaksi** → pilih kartu **Terima Uang**.
-2. Isi **Tanggal**, **Kas/Bank tujuan**, **akun lawan** (pendapatan, atau
-   `3000 MODAL` bila setoran modal), **Nominal**, dan **Keterangan**.
+2. Isi **Tanggal**, **Kas/Bank tujuan**, **akun lawan** (pendapatan,
+   `1050 PIUTANG LAIN LAIN` bila menerima pelunasan piutang, atau `3000 MODAL`
+   bila setoran modal), **Nominal**, dan **Keterangan**.
 3. Periksa **pratinjau jurnal** di bawah form: sisi debit dan kredit harus sama.
 4. Tekan **Simpan**. Nomor bukti dibuat otomatis dengan pola `JU-2026-0001`
    (boleh diubah, tetapi harus unik).
 5. Bila muncul peringatan **kas akan minus**, baca dengan teliti. Bila memang
    benar (mis. kas belum tercatat), beri konfirmasi; bila salah, perbaiki dulu.
+
+> **Pelunasan piutang.** Bila piutang sudah tercatat sebelumnya — lewat kartu
+> **Catat Piutang**, saldo lama `1050`, atau jurnal akuntan **D 1050 /
+> K pendapatan** — terima uangnya dengan memilih `1050 PIUTANG LAIN LAIN`
+> sebagai sumber uang. Jurnal yang terbentuk adalah **D Kas / K 1050**;
+> pendapatan **tidak** diakui lagi agar tidak terhitung dua kali.
 
 ### 2.2 Bayar / Beban
 
@@ -73,9 +80,9 @@ hanya menawarkan **akun beban** sebagai akun lawan.
 **Penting:** form Bayar tidak menawarkan `1040 UANG PANJAR`,
 `2050 HUTANG LAIN-LAIN`, maupun `2060 HUTANG USAHA`. Untuk panjar gunakan menu
 **Buku Panjar**; untuk utang usaha gunakan kartu **Catat Utang** dan
-**Bayar Utang**. Akun `1050 PIUTANG LAIN LAIN` hanya dipertahankan untuk data
-lama dan tidak lagi punya form input piutang. Jurnal Umum tetap boleh memakai
-akun tersebut untuk koreksi oleh akuntan pendamping.
+**Bayar Utang**. Akun `1050 PIUTANG LAIN LAIN` tidak ditawarkan di form Bayar;
+pelunasan piutang dicatat lewat form **Terima Uang**. Jurnal Umum tetap boleh
+memakai akun tersebut untuk koreksi oleh akuntan pendamping.
 
 ### 2.3 Pindah Dana
 
@@ -183,6 +190,10 @@ Kas.
 
 Saldo `2060` dihitung dari jurnal dan bisa diperiksa di Buku Besar atau Neraca.
 Tidak ada tabel saldo per pihak yang disimpan.
+
+**Penting:** perbaikan gedung yang dibayar belakangan **tidak menambah modal**.
+Yang naik adalah beban (Laba Rugi) dan Utang Usaha `2060` (Neraca). Modal hanya
+berubah lewat setoran/penarikan modal atau wizard Saldo Awal.
 
 `2050 HUTANG LAIN-LAIN` adalah pinjaman atau saldo lama; pembayarannya masuk
 kelompok **Pendanaan**. Pinjaman LPD memakai menu **Pinjaman LPD** tersendiri,
@@ -324,15 +335,28 @@ jadwal, dan nominal selisihnya.
   ini. Koreksi data lama dilakukan lewat jurnal koreksi/reversal oleh akuntan
   pendamping. Pinjaman yang bersih tidak menampilkan peringatan.
 
-**Piutang tidak dipakai lagi.** Client tidak meminta pencatatan piutang, jadi
-tidak ada form/menu input piutang baru. Akun `1050 PIUTANG LAIN LAIN` tetap ada
-di COA dan tetap terbaca di Buku Besar/Neraca/Arus Kas untuk data lama; jangan
-membuat jurnal piutang baru. Jika ada saldo 1050 lama, koreksi hanya lewat
-Jurnal Umum oleh akuntan pendamping.
+### 2.5b Piutang (pendapatan sudah menjadi hak, uang belum masuk)
 
-**Penting:** perbaikan gedung yang dibayar belakangan **tidak menambah modal**.
-Yang naik adalah beban (Laba Rugi) dan Utang Usaha `2060` (Neraca). Modal hanya
-berubah lewat setoran/penarikan modal atau wizard Saldo Awal.
+Piutang dipakai bila pendapatan sudah diakui tetapi uangnya belum diterima.
+Tidak ada daftar pihak/debitur; tulis nama pihak di **Keterangan**.
+
+| Tahap | Form | Jurnal yang dibuat sistem |
+|---|---|---|
+| Piutang timbul | **Catat Piutang** | Debit `1050 PIUTANG LAIN LAIN` / Kredit akun pendapatan |
+| Uang diterima | **Terima Uang**, sumber `1050` | Debit kas/bank / Kredit `1050 PIUTANG LAIN LAIN` |
+
+1. Buka **Transaksi** → **Catat Piutang**. Pilih tanggal, akun pendapatan
+   (mis. `4050 PENDAPATAN LAIN LAIN`), nominal, dan keterangan berisi nama
+   pihak. Kas belum bertambah dan piutang `1050` bertambah.
+2. Saat pembayaran diterima, buka **Transaksi** → **Terima Uang**, pilih
+   kas/bank tujuan dan sumber `1050 PIUTANG LAIN LAIN`. **Jangan** memilih akun
+   pendapatan lagi karena pendapatan sudah diakui pada langkah 1.
+3. Pembayaran sebagian juga boleh. Setiap pelunasan mengurangi saldo `1050`;
+   sisanya tetap terlihat di Buku Besar dan Neraca.
+4. Pembentukan piutang tidak mengubah kas. Pelunasan tampil di Arus Kas
+   kelompok **Investasi** karena `1050` adalah aset non-kas.
+5. Koreksi piutang lama atau jurnal yang salah tetap lewat Jurnal Umum oleh
+   akuntan pendamping.
 
 ### 2.6 Jurnal Umum (untuk akuntan pendamping)
 
@@ -348,7 +372,8 @@ Menu **Jurnal Umum** dipakai bila transaksi tidak cocok dengan form terpandu,
 atau untuk pemeriksaan. Di sini debit/kredit diisi manual:
 
 > **Jenis jurnal di layar ini selalu `UMUM`.** Transaksi harian (Terima Uang,
-> Bayar, Pindah Dana, Catat/Bayar Utang Usaha) harus lewat tab **Transaksi**;
+> Bayar, Pindah Dana, Catat/Bayar Utang Usaha, Catat Piutang) harus lewat tab
+> **Transaksi**;
 > panjar lewat **Buku Panjar**; koreksi lewat tombol **Koreksi**; dan saldo awal
 > lewat **Wizard Saldo Awal**. Aplikasi menolak jenis dokumen lain dari layar
 > Jurnal Umum.
@@ -466,7 +491,7 @@ Contoh: `5011 PENGELUARAN ARTOS` (Beban), `4043 PENDAPATAN WEWEDALAN`
 Akun bawaan **tidak bisa diubah namanya atau dihapus**, tetapi status aktifnya
 boleh diubah. Empat akun sistem tetap tidak bisa dinonaktifkan karena dibutuhkan
 wizard/alur: **3000 MODAL** (penyeimbang Saldo Awal), **1040 UANG PANJAR**
-(jurnal panjar), **1050 PIUTANG** (data lama yang masih dibaca laporan), dan
+(jurnal panjar), **1050 PIUTANG** (pelunasan piutang dan data lama), dan
 **2050 HUTANG LAIN-LAIN** (utang/pinjaman). Akun sistem ini ditandai **Sistem**
 di tabel dan tidak menampilkan tombol Nonaktifkan.
 

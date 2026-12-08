@@ -574,6 +574,63 @@ describe('DB-15 — nonaktifkan akun bawaan lewat IPC', () => {
 });
 
 describe('DB-23a/DB-23b — akun 1050 data lama tetap butuh konfirmasi', () => {
+  it('form Terima Uang boleh mencatat pelunasan piutang 1050 tanpa peringatan data lama', async () => {
+    const env = buatEnv();
+    const hasil = await env.panggil(
+      'transaksi:posting',
+      {
+        header: {
+          id: 'j-terima-piutang',
+          tanggal: '2026-02-01',
+          keterangan: 'Pelunasan piutang lain-lain',
+          jenis: 'TERIMA',
+        },
+        baris: [D('1001', 250_000), K('1050', 250_000)],
+      },
+      { konfirmasiTanpaSaldoAwal: true },
+    );
+
+    expect(hasil.ok, hasil.error).toBe(true);
+    expect(hasil.data.jurnal).toMatchObject({
+      id: 'j-terima-piutang',
+      jenis: 'TERIMA',
+    });
+    const bb = await env.panggil('laporan:buku-besar', { akun_kode: '1050' });
+    expect(bb.ok, bb.error).toBe(true);
+    expect(bb.data.saldoAkhir).toBe(-250_000);
+  });
+
+  it('form Catat Piutang menyimpan D 1050 / K pendapatan tanpa peringatan data lama', async () => {
+    const env = buatEnv();
+    const hasil = await env.panggil(
+      'transaksi:posting',
+      {
+        header: {
+          id: 'j-catat-piutang',
+          tanggal: '2026-02-01',
+          keterangan: 'Pendapatan lain-lain belum dibayar',
+          jenis: 'PIUTANG',
+        },
+        baris: [D('1050', 400_000), K('4050', 400_000)],
+      },
+      { konfirmasiTanpaSaldoAwal: true },
+    );
+
+    expect(hasil.ok, hasil.error).toBe(true);
+    expect(hasil.data.jurnal).toMatchObject({
+      id: 'j-catat-piutang',
+      jenis: 'PIUTANG',
+    });
+    const piutang = await env.panggil('laporan:buku-besar', { akun_kode: '1050' });
+    expect(piutang.ok, piutang.error).toBe(true);
+    expect(piutang.data.saldoAkhir).toBe(400_000);
+    const pendapatan = await env.panggil('laporan:buku-besar', {
+      akun_kode: '4050',
+    });
+    expect(pendapatan.ok, pendapatan.error).toBe(true);
+    expect(pendapatan.data.saldoAkhir).toBe(400_000);
+  });
+
   it('posting 1050 lama minta konfirmasi (bukan error) dan tetap terbaca', async () => {
     const env = buatEnv();
     const input = {
@@ -1545,9 +1602,9 @@ describe('DB-03 — jurnal:posting manual hanya UMUM, transaksi:posting untuk fo
     }
   });
 
-  it('menolak UMUM/PANJAR/PIUTANG di transaksi:posting tanpa menulis apa pun', async () => {
+  it('menolak UMUM/PANJAR/SALDO_AWAL di transaksi:posting tanpa menulis apa pun', async () => {
     const env = buatEnv();
-    for (const jenis of ['UMUM', 'PANJAR', 'PIUTANG'] as const) {
+    for (const jenis of ['UMUM', 'PANJAR', 'SALDO_AWAL'] as const) {
       const hasil = await env.panggil(
         'transaksi:posting',
         {

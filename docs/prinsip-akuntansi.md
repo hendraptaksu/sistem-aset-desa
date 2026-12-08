@@ -97,7 +97,8 @@ pembukuan nyata dimulai pada tanggal lain (mis. `2026-07-01`):
 ## 4. Bagaimana aplikasi tetap mudah (UI tiga level)
 
 - **Level 1 — Terpandu (default untuk operator awam).** Tombol besar:
-  `Terima Uang`, `Bayar`, `Transfer`, `Panjar`, `Hutang`, `Saldo Awal`. User
+  `Terima Uang`, `Bayar`, `Pindah Dana`, `Panjar`, `Catat/Bayar Utang Usaha`,
+  `Catat Piutang`, `Saldo Awal`. User
   mengisi 3–4 kolom (tanggal, akun, jumlah, keterangan). Sistem menampilkan
   **pratinjau jurnal** (debit/kredit) sebelum simpan — jadi operator awam
   perlahan belajar, dan akuntan pendamping bisa memeriksa hasilnya.

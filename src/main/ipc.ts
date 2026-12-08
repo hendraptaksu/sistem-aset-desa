@@ -719,20 +719,27 @@ export function registerIpc(deps: IpcDeps): void {
         (opsi as { konfirmasiPeringatan?: unknown }).konfirmasiPeringatan === true;
       const konfirmasiTanpaSaldoAwal = bacaKonfirmasiTanpaSaldoAwal(opsi);
 
-      // DB-23a/DB-23b: akun 1050 hanya dipertahankan untuk data lama. Jurnal
-      // baru yang menyentuhnya minta konfirmasi (bukan error) agar tidak menjadi
-      // pintu input piutang. Peringatan ini hanya untuk 1050; akun 2050/2060
-      // kini dipakai form utang sederhana tanpa master pihak.
-      // Hanya dicek saat belum dikonfirmasi dan tidak ada error lain, sehingga
-      // pesan validasi asli tetap diutamakan.
-      const peringatanAkunLama = bentuk.input.baris.some(
-        (b) => String(b.akun_kode ?? '').trim() === AKUN_PIUTANG,
-      )
-        ? [
-            'Jurnal memakai akun 1050 PIUTANG LAIN LAIN yang hanya dipertahankan ' +
-              'untuk data lama; alur piutang sudah dihapus.',
-          ]
-        : [];
+      // DB-23a/DB-23b: akun 1050 kini dipakai jalur resmi — Catat Piutang
+      // (D 1050 / K pendapatan) dan Terima Uang untuk pelunasan (D kas /
+      // K 1050). Jurnal manual yang menyentuh 1050 tetap minta konfirmasi
+      // (bukan error) agar tidak menjadi pintu input piutang di luar form.
+      // Peringatan hanya untuk 1050; akun 2050/2060 dipakai form utang
+      // sederhana tanpa master pihak. Dicek hanya saat belum dikonfirmasi dan
+      // tidak ada error lain, sehingga pesan validasi asli tetap diutamakan.
+      const jenisTransaksi = String(bentuk.input.header?.jenis ?? '').trim();
+      const jalurPiutangResmi =
+        jenisTransaksi === 'TERIMA' || jenisTransaksi === 'PIUTANG';
+      const peringatanAkunLama =
+        !jalurPiutangResmi &&
+        bentuk.input.baris.some(
+          (b) => String(b.akun_kode ?? '').trim() === AKUN_PIUTANG,
+        )
+          ? [
+              'Jurnal manual memakai akun 1050 PIUTANG LAIN LAIN. Gunakan form ' +
+                'Catat Piutang untuk piutang baru atau Terima Uang untuk pelunasan; ' +
+                'akun ini di Jurnal Umum hanya untuk koreksi data lama.',
+            ]
+          : [];
       if (!konfirmasiPeringatan && peringatanAkunLama.length > 0) {
         const validasi = validasiJurnalDb(deps.db(), bentuk.input);
         if (validasi.errors.length === 0) {

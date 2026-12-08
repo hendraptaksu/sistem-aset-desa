@@ -1,5 +1,5 @@
 // P1-1/P1-2/P1-3: kontrak builder form terpandu yang dipakai layar Transaksi.
-// Fokus: akun kas/pendapatan/modal (Terima), akun beban (Bayar),
+// Fokus: akun kas/pendapatan/piutang/modal (Terima), akun beban (Bayar),
 // perpindahan antar dompet kas/bank (Pindah Dana), nominal SEN, pratinjau
 // seimbang, serta bentuk input IPC yang tidak boleh dipercaya mentah-mentah.
 
@@ -10,6 +10,7 @@ import { join } from 'node:path';
 import { renderToStaticMarkup } from 'react-dom/server';
 import {
   AKUN_MODAL,
+  AKUN_PIUTANG,
   AKUN_SISTEM_TIDAK_BOLEH_NONAKTIF,
   COA,
   KAS_KODES,
@@ -17,9 +18,11 @@ import {
 } from '../src/db/coa.js';
 import {
   buatJurnalBayar,
+  buatJurnalCatatPiutang,
   buatJurnalPindahDana,
   buatJurnalTerimaUang,
   type FormBayar,
+  type FormCatatPiutang,
   type FormPindahDana,
   type FormTerimaUang,
 } from '../src/core/forms.js';
@@ -141,16 +144,36 @@ describe('P1-1 — builder Terima Uang untuk form terpandu', () => {
     expect(validasiJurnal(input, konteks()).boleh).toBe(true);
   });
 
+  it('menerima pelunasan piutang 1050 sebagai sumber uang', () => {
+    const input = buatJurnalTerimaUang(
+      dasar({
+        akunKas: '1029',
+        akunLawan: AKUN_PIUTANG,
+        nominal: RP(750_000),
+        keterangan: 'Pelunasan piutang lain-lain',
+      }),
+    );
+
+    expect(input.header.jenis).toBe('TERIMA');
+    expect(input.baris).toEqual([
+      { akun_kode: '1029', debit: RP(750_000), kredit: 0 },
+      { akun_kode: AKUN_PIUTANG, debit: 0, kredit: RP(750_000) },
+    ]);
+    expect(total(input)).toEqual({ debit: RP(750_000), kredit: RP(750_000) });
+    expect(validasiJurnal(input, konteks()).boleh).toBe(true);
+  });
+
   it('menolak akun kas sebagai sumber uang dan nominal yang tidak valid', () => {
-    // Pendapatan / modal saja; kas, panjar, dan beban bukan sumber Terima Uang.
+    // Pendapatan / pelunasan piutang / modal saja; kas, panjar, dan beban bukan
+    // sumber Terima Uang.
     expect(() => buatJurnalTerimaUang(dasar({ akunLawan: '1029' }))).toThrow(
-      /pendapatan atau 3000 MODAL/,
+      /pendapatan.*1050.*3000 MODAL/,
     );
     expect(() => buatJurnalTerimaUang(dasar({ akunLawan: '1040' }))).toThrow(
-      /pendapatan atau 3000 MODAL/,
+      /pendapatan.*1050.*3000 MODAL/,
     );
     expect(() => buatJurnalTerimaUang(dasar({ akunLawan: '5000' }))).toThrow(
-      /pendapatan atau 3000 MODAL/,
+      /pendapatan.*1050.*3000 MODAL/,
     );
     expect(() => buatJurnalTerimaUang(dasar({ akunKas: '4005' }))).toThrow(/kas\/bank/);
     expect(() => buatJurnalTerimaUang(dasar({ nominal: 0 }))).toThrow(/Nominal/);
@@ -167,6 +190,51 @@ describe('P1-1 — builder Terima Uang untuk form terpandu', () => {
       dasar({ alasan: 'Koreksi struk susulan', noBukti: 'JU-2026-0009' }),
     );
     expect(denganAlasan.alasan).toBe('Koreksi struk susulan');
+  });
+});
+
+function dasarPiutang(over: Partial<FormCatatPiutang> = {}): FormCatatPiutang {
+  return {
+    tanggal: '2026-10-22',
+    akunPendapatan: '4050',
+    nominal: RP(400_000),
+    keterangan: 'Pendapatan lain-lain belum dibayar',
+    ...over,
+  };
+}
+
+describe('P1-1 — builder Catat Piutang (pendapatan belum dibayar)', () => {
+  it('menyusun D 1050 / K pendapatan dan pratinjau totalnya seimbang', () => {
+    const input = buatJurnalCatatPiutang(
+      dasarPiutang({ noBukti: 'JP-2026-0001' }),
+    );
+
+    expect(input.header).toMatchObject({
+      tanggal: '2026-10-22',
+      keterangan: 'Pendapatan lain-lain belum dibayar',
+      jenis: 'PIUTANG',
+      no_bukti: 'JP-2026-0001',
+    });
+    expect(input.baris).toEqual([
+      { akun_kode: '1050', debit: RP(400_000), kredit: 0 },
+      { akun_kode: '4050', debit: 0, kredit: RP(400_000) },
+    ]);
+    expect(total(input)).toEqual({ debit: RP(400_000), kredit: RP(400_000) });
+    expect(validasiJurnal(input, konteks()).boleh).toBe(true);
+  });
+
+  it('hanya menerima akun PENDAPATAN sebagai lawan piutang', () => {
+    for (const akun of ['1001', '1029', '1040', '1050', '2050', '5000']) {
+      expect(() =>
+        buatJurnalCatatPiutang(dasarPiutang({ akunPendapatan: akun })),
+      ).toThrow(/PENDAPATAN|kas\/bank/);
+    }
+    expect(() =>
+      buatJurnalCatatPiutang(dasarPiutang({ nominal: 0 })),
+    ).toThrow(/Nominal/);
+    expect(() =>
+      buatJurnalCatatPiutang(dasarPiutang({ keterangan: '   ' })),
+    ).toThrow(/Keterangan/);
   });
 });
 
@@ -271,7 +339,13 @@ describe('P1-1 — validasi bentuk input jurnal dari renderer', () => {
       if (!manual.ok) expect(manual.error).toMatch(/hanya menerima jenis UMUM/i);
     }
 
-    for (const jenis of ['TERIMA', 'BAYAR', 'TRANSFER', 'HUTANG'] as const) {
+    for (const jenis of [
+      'TERIMA',
+      'BAYAR',
+      'TRANSFER',
+      'HUTANG',
+      'PIUTANG',
+    ] as const) {
       const terpandu = validasiBentukTransaksiInput({
         ...valid,
         header: { ...valid.header, jenis },
@@ -280,7 +354,7 @@ describe('P1-1 — validasi bentuk input jurnal dari renderer', () => {
       if (terpandu.ok) expect(terpandu.input.header.jenis).toBe(jenis);
     }
 
-    for (const jenis of ['UMUM', 'PANJAR', 'PIUTANG', 'REVERSAL', 'SALDO_AWAL'] as const) {
+    for (const jenis of ['UMUM', 'PANJAR', 'REVERSAL', 'SALDO_AWAL'] as const) {
       const terpandu = validasiBentukTransaksiInput({
         ...valid,
         header: { ...valid.header, jenis },
@@ -371,12 +445,12 @@ describe('P1-2 — builder Bayar/Beban untuk form terpandu', () => {
         /Buku Panjar.*Catat Utang/,
       );
     }
-    // 1050 hanya aset lain lama; alur piutang sudah dihapus.
+    // 1050 pelunasan piutang hanya lewat form Terima Uang, bukan form Bayar.
     expect(() => buatJurnalBayar(dasarBayar({ akunLawan: '1050' }))).toThrow(
-      /aset lain lama/i,
+      /adalah piutang/i,
     );
     expect(() => buatJurnalBayar(dasarBayar({ akunLawan: '1050' }))).toThrow(
-      /alur piutang sudah dihapus/i,
+      /Terima Uang/i,
     );
   });
 
@@ -492,7 +566,13 @@ describe('P1-2 — layar Transaksi: kartu Bayar & form Bayar', () => {
     expect(kartuPanjar ?? '').not.toContain('disabled');
     expect(kartuPanjar).toContain('Buka Buku Panjar');
     expect(html).not.toContain('Segera hadir');
-    for (const label of ['Pindah Dana', 'Catat Utang', 'Bayar Utang', 'Panjar']) {
+    for (const label of [
+      'Pindah Dana',
+      'Catat Utang',
+      'Bayar Utang',
+      'Catat Piutang',
+      'Panjar',
+    ]) {
       expect(html).toContain(label);
     }
     expect(html).not.toContain('Buka Hutang');
@@ -570,6 +650,10 @@ describe('P1-2 — layar Transaksi: kartu Bayar & form Bayar', () => {
     expect(terima).toContain('4005 — PENDAPATAN PARKIR');
     expect(terima).toContain('4008 — PENDAPATAN PUNIA');
     expect(terima).toContain('4041 — PENDAPATAN SESARI');
+    // Pelunasan piutang punya grup sendiri agar tidak dikira pendapatan baru.
+    expect(terima).toContain('<optgroup label="Pelunasan piutang">');
+    expect(terima).toContain('1050 — PIUTANG LAIN LAIN');
+    expect(terima).toContain('Untuk pelunasan piutang pilih 1050 PIUTANG LAIN LAIN');
 
     const bayar = renderToStaticMarkup(
       createElement(FormTransaksiTerpandu, {
@@ -589,6 +673,25 @@ describe('P1-2 — layar Transaksi: kartu Bayar & form Bayar', () => {
     expect(bayar).toContain('5010 — BAGA SUAR (TELPON, LISTRIK, PDAM)');
     expect(bayar).toContain('5004 — BAGA UPAKARA');
     expect(bayar).toContain('5050 — BIAYA LAIN-LAIN');
+  });
+
+  it('merender form Catat Piutang dengan pilihan akun pendapatan', () => {
+    const html = renderToStaticMarkup(
+      createElement(FormTransaksiTerpandu, {
+        jenis: 'CATAT_PIUTANG',
+        coa: COA,
+        memuat: false,
+      }),
+    );
+
+    expect(html).toContain('Catat Piutang');
+    expect(html).toContain('Akun pendapatan (Laba Rugi)');
+    expect(html).toContain('<optgroup label="Pendapatan">');
+    expect(html).toContain('4050 — PENDAPATAN LAIN LAIN');
+    expect(html).toContain('Tulis nama pihak di Keterangan');
+    // Kas/beban bukan lawan piutang.
+    expect(html).not.toContain('<optgroup label="Beban">');
+    expect(html).not.toContain('1001 — KAS');
   });
 });
 

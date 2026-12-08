@@ -792,12 +792,12 @@ export const JENIS_TRANSAKSI_TERPANDU: readonly JurnalJenis[] = [
   'BAYAR',
   'TRANSFER',
   'HUTANG',
+  'PIUTANG',
 ];
 
 const JALUR_JENIS_JURNAL: Partial<Record<JurnalJenis, string>> = {
   PANJAR: 'menu Buku Panjar',
-  PIUTANG:
-    'koreksi data lama oleh akuntan pendamping; alur input piutang sudah dihapus',
+  PIUTANG: 'form Transaksi terpandu (Catat Piutang)',
   HUTANG: 'form Transaksi terpandu (Catat/Bayar Utang Usaha)',
   TERIMA: 'form Transaksi terpandu (Terima Uang)',
   BAYAR: 'form Transaksi terpandu (Bayar/Beban)',

@@ -5,6 +5,7 @@ import {
   ArrowLeftRight,
   ArrowUpRight,
   ClipboardList,
+  FileText,
   HandCoins,
   Landmark,
   Receipt,
@@ -52,7 +53,7 @@ type KartuJenis = {
   tujuan?: TabTujuanTransaksi;
 };
 
-// Lima jenis punya form terpandu; Panjar dicatat di menunya sendiri dan
+// Enam jenis punya form terpandu; Panjar dicatat di menunya sendiri dan
 // kartunya menjadi pintasan ke tab tersebut.
 const KARTU_JENIS: KartuJenis[] = [
   {
@@ -84,6 +85,12 @@ const KARTU_JENIS: KartuJenis[] = [
     label: 'Bayar Utang',
     keterangan: 'Pelunasan utang usaha',
     Icon: HandCoins,
+  },
+  {
+    id: 'CATAT_PIUTANG',
+    label: 'Catat Piutang',
+    keterangan: 'Pendapatan belum dibayar',
+    Icon: FileText,
   },
   {
     id: 'PANJAR',

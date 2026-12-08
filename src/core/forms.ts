@@ -45,7 +45,10 @@ export type DasarFormJurnal = {
 export type FormTerimaUang = DasarFormJurnal & {
   /** Kas/bank yang menerima uang. */
   akunKas: string;
-  /** Akun pendapatan, atau 3000 MODAL untuk setoran modal. */
+  /**
+   * Akun pendapatan, 1050 PIUTANG LAIN LAIN untuk pelunasan piutang, atau
+   * 3000 MODAL untuk setoran modal.
+   */
   akunLawan: string;
 };
 
@@ -163,15 +166,24 @@ function susun(
 
 /**
  * Terima uang: **D akun kas / K akun lawan**.
- * Lawan harus akun PENDAPATAN atau 3000 MODAL (setoran modal).
+ * Lawan harus akun PENDAPATAN, 1050 PIUTANG LAIN LAIN (pelunasan piutang),
+ * atau 3000 MODAL (setoran modal).
+ *
+ * Pelunasan piutang tidak mengakui pendapatan baru: piutang yang sudah tercatat
+ * sebelumnya hanya berkurang, sehingga pendapatan tidak dihitung dua kali.
  */
 export function buatJurnalTerimaUang(form: FormTerimaUang): JurnalInput {
   const nominal = wajibNominal(form.nominal);
   const kas = akunKas(form.akunKas, 'Akun kas penerima', form.daftarAkun);
   const lawanData = akunCoa(form.akunLawan, 'Akun lawan', form.daftarAkun);
-  if (lawanData.tipe !== 'PENDAPATAN' && lawanData.kode !== AKUN_MODAL)
+  if (
+    lawanData.tipe !== 'PENDAPATAN' &&
+    lawanData.kode !== AKUN_PIUTANG &&
+    lawanData.kode !== AKUN_MODAL
+  )
     throw new Error(
-      'Akun lawan Terima Uang harus akun pendapatan atau 3000 MODAL (setoran modal).',
+      'Akun lawan Terima Uang harus akun pendapatan, 1050 PIUTANG LAIN LAIN ' +
+        '(pelunasan piutang), atau 3000 MODAL (setoran modal).',
     );
   return susun(form, 'TERIMA', [debit(kas, nominal), kredit(lawanData.kode, nominal)]);
 }
@@ -193,9 +205,10 @@ export function buatJurnalBayar(form: FormBayar): JurnalInput {
     );
   if (lawanData.kode === AKUN_PIUTANG)
     throw new Error(
-      `Akun lawan Bayar ${lawanData.kode} — ${lawanData.nama} adalah aset lain lama; ` +
-        'alur piutang sudah dihapus. Gunakan kartu Catat Utang / Bayar Utang ' +
-        'untuk utang usaha, atau Jurnal Umum hanya untuk koreksi data lama.',
+      `Akun lawan Bayar ${lawanData.kode} — ${lawanData.nama} adalah piutang; ` +
+        'pelunasan piutang dicatat di form Terima Uang. Gunakan kartu ' +
+        'Catat Utang / Bayar Utang untuk utang usaha, atau Jurnal Umum hanya ' +
+        'untuk koreksi data lama.',
     );
   if (
     lawanData.kode === AKUN_PANJAR ||
@@ -330,6 +343,45 @@ export function buatJurnalBayarUtangUsaha(form: FormBayarUtangUsaha): JurnalInpu
   return susun(form, 'HUTANG', [
     debit(AKUN_HUTANG_USAHA, nominal),
     kredit(kas, nominal),
+  ]);
+}
+
+// ---------------------------------------------------------------------------
+// Piutang sederhana (pendapatan belum dibayar)
+// ---------------------------------------------------------------------------
+// Piutang timbul saat pendapatan sudah menjadi hak tetapi uangnya belum masuk.
+// Pelunasannya memakai form Terima Uang dengan akun lawan 1050 (lihat
+// `buatJurnalTerimaUang`).
+
+export type FormCatatPiutang = DasarFormJurnal & {
+  /** Akun PENDAPATAN yang diakui, mis. 4050 PENDAPATAN LAIN LAIN. */
+  akunPendapatan: string;
+};
+
+/**
+ * Catat piutang: **D 1050 PIUTANG LAIN LAIN / K akun PENDAPATAN**.
+ * Kas belum masuk dan piutang bertambah; pelunasan dicatat terpisah lewat form
+ * Terima Uang agar pendapatan tidak diakui dua kali.
+ */
+export function buatJurnalCatatPiutang(form: FormCatatPiutang): JurnalInput {
+  const nominal = wajibNominal(form.nominal);
+  const pendapatan = akunCoa(
+    form.akunPendapatan,
+    'Akun pendapatan',
+    form.daftarAkun,
+  );
+  if (isAkunKasData(pendapatan))
+    throw new Error(
+      `Akun ${pendapatan.kode} adalah kas/bank. Catat piutang harus memakai akun PENDAPATAN.`,
+    );
+  if (pendapatan.tipe !== 'PENDAPATAN')
+    throw new Error(
+      `Akun ${pendapatan.kode} — ${pendapatan.nama} bukan akun PENDAPATAN. ` +
+        'Catat piutang harus memakai akun pendapatan, mis. 4050 PENDAPATAN LAIN LAIN.',
+    );
+  return susun(form, 'PIUTANG', [
+    debit(AKUN_PIUTANG, nominal),
+    kredit(pendapatan.kode, nominal),
   ]);
 }
 

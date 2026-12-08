@@ -2,12 +2,14 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AKUN_HUTANG_USAHA,
   AKUN_MODAL,
+  AKUN_PIUTANG,
   isAkunKasData,
   type Coa,
 } from '../../db/coa.js';
 import {
   buatJurnalBayar,
   buatJurnalBayarUtangUsaha,
+  buatJurnalCatatPiutang,
   buatJurnalCatatUtangUsaha,
   buatJurnalPindahDana,
   buatJurnalTerimaUang,
@@ -59,7 +61,8 @@ export type JenisFormTransaksi =
   | 'BAYAR'
   | 'PINDAH'
   | 'CATAT_UTANG'
-  | 'BAYAR_UTANG';
+  | 'BAYAR_UTANG'
+  | 'CATAT_PIUTANG';
 
 /** Kolom yang sama untuk Terima Uang & Bayar (kas + akun lawan). */
 type FormTransaksi = DasarFormJurnal & {
@@ -120,11 +123,18 @@ type KonfigurasiBayarUtang = KonfigurasiDasar & {
   hintKas: string;
 };
 
+type KonfigurasiPendapatanPiutang = KonfigurasiDasar & {
+  mode: 'PENDAPATAN_PIUTANG';
+  labelPendapatan: string;
+  hintPendapatan: string;
+};
+
 type KonfigurasiForm =
   | KonfigurasiKasLawan
   | KonfigurasiPindah
   | KonfigurasiBebanUtang
-  | KonfigurasiBayarUtang;
+  | KonfigurasiBayarUtang
+  | KonfigurasiPendapatanPiutang;
 
 
 /** Pilihan awal akun lawan Bayar: 5010/5000, lalu beban pertama. */
@@ -148,16 +158,28 @@ function akunBebanAwalUtang(coa: Coa[]): string {
   );
 }
 
+/** Pilihan awal akun pendapatan untuk Catat Piutang: 4050, lalu pendapatan pertama. */
+function akunPendapatanAwalPiutang(coa: Coa[]): string {
+  const pendapatan = coa.filter(
+    (a) => a.tipe === 'PENDAPATAN' && a.aktif !== false,
+  );
+  return (
+    pendapatan.find((a) => a.kode === '4050')?.kode ??
+    pendapatan[0]?.kode ??
+    ''
+  );
+}
+
 const KONFIG: Record<JenisFormTransaksi, KonfigurasiForm> = {
   TERIMA: {
     mode: 'KAS_LAWAN',
     judul: 'Terima Uang',
     deskripsi:
-      'Catat uang yang masuk ke kas atau bank. Isi sumber uangnya — pendapatan usaha/punia, atau setoran modal.',
+      'Catat uang yang masuk ke kas atau bank. Isi sumber uangnya — pendapatan usaha/punia, pelunasan piutang, atau setoran modal.',
     labelKas: 'Uang masuk ke',
     labelLawan: 'Sumber uang',
     hintLawan:
-      'Pilih akun pendapatan. Bila uangnya setoran modal, pilih 3000 MODAL.',
+      'Pilih akun pendapatan. Untuk pelunasan piutang pilih 1050 PIUTANG LAIN LAIN; bila setoran modal, pilih 3000 MODAL.',
     placeholderKeterangan: 'cth: Pendapatan parkir bulan Oktober',
     keteranganPratinjau: 'Transaksi harian',
     labelTombol: 'Simpan Transaksi',
@@ -167,9 +189,11 @@ const KONFIG: Record<JenisFormTransaksi, KonfigurasiForm> = {
     buat: buatJurnalTerimaUang,
     grupLawan: (coa) => {
       const pendapatan = coa.filter((a) => a.tipe === 'PENDAPATAN' && a.aktif !== false);
+      const piutang = coa.find((a) => a.kode === AKUN_PIUTANG);
       const modal = coa.find((a) => a.kode === AKUN_MODAL);
       const grup: GrupAkun[] = [];
       if (pendapatan.length > 0) grup.push({ label: 'Pendapatan', akun: pendapatan });
+      if (piutang) grup.push({ label: 'Pelunasan piutang', akun: [piutang] });
       if (modal) grup.push({ label: 'Setoran modal', akun: [modal] });
       return grup;
     },
@@ -230,6 +254,19 @@ const KONFIG: Record<JenisFormTransaksi, KonfigurasiForm> = {
     labelTombol: 'Simpan Pembayaran Utang',
     labelKas: 'Uang keluar dari',
     hintKas: 'Pilih kas/bank sumber. Tulis nama kreditur di Keterangan.',
+  },
+  CATAT_PIUTANG: {
+    mode: 'PENDAPATAN_PIUTANG',
+    judul: 'Catat Piutang',
+    deskripsi:
+      'Catat pendapatan yang sudah menjadi hak tetapi uangnya belum diterima. Piutang (1050) bertambah dan pendapatan diakui; kas belum masuk.',
+    placeholderKeterangan:
+      'cth: Pendapatan lain-lain belum dibayar — nama pihak',
+    keteranganPratinjau: 'Pendapatan belum dibayar',
+    labelTombol: 'Simpan Piutang',
+    labelPendapatan: 'Akun pendapatan (Laba Rugi)',
+    hintPendapatan:
+      'Pilih akun pendapatan, mis. 4050 PENDAPATAN LAIN LAIN. Tulis nama pihak di Keterangan.',
   },
 };
 
@@ -345,6 +382,7 @@ export function FormTransaksiTerpandu({
   const pindah = konfigurasi.mode === 'PINDAH';
   const bebanUtang = konfigurasi.mode === 'BEBAN_UTANG';
   const bayarUtang = konfigurasi.mode === 'BAYAR_UTANG';
+  const pendapatanPiutang = konfigurasi.mode === 'PENDAPATAN_PIUTANG';
   const kasAwal = coa.find((a) => isAkunKasData(a) && a.aktif !== false)?.kode ?? '';
   const { setDirty } = useTabGuard();
 
@@ -357,6 +395,8 @@ export function FormTransaksiTerpandu({
   const [akunLawan, setAkunLawan] = useState(() => {
     if (konfigurasi.mode === 'KAS_LAWAN') return konfigurasi.akunLawanAwal(coa);
     if (konfigurasi.mode === 'BEBAN_UTANG') return akunBebanAwalUtang(coa);
+    if (konfigurasi.mode === 'PENDAPATAN_PIUTANG')
+      return akunPendapatanAwalPiutang(coa);
     return '';
   });
   const [akunKe, setAkunKe] = useState(
@@ -471,6 +511,14 @@ export function FormTransaksiTerpandu({
       setAkunLawan((sebelum) =>
         pilihan.some((a) => a.kode === sebelum) ? sebelum : lawanAwal,
       );
+    } else if (konfigurasi.mode === 'PENDAPATAN_PIUTANG') {
+      const pilihan = coa.filter(
+        (a) => a.tipe === 'PENDAPATAN' && a.aktif !== false,
+      );
+      const lawanAwal = akunPendapatanAwalPiutang(coa);
+      setAkunLawan((sebelum) =>
+        pilihan.some((a) => a.kode === sebelum) ? sebelum : lawanAwal,
+      );
     } else if (konfigurasi.mode === 'PINDAH') {
       const tujuanAwal =
         kasAktif.find((a) => a.kode !== kasPertama)?.kode ?? '';
@@ -491,6 +539,13 @@ export function FormTransaksiTerpandu({
         {
           label: 'Beban',
           akun: coa.filter((a) => a.tipe === 'BEBAN' && a.aktif !== false),
+        },
+      ];
+    if (konfigurasi.mode === 'PENDAPATAN_PIUTANG')
+      return [
+        {
+          label: 'Pendapatan',
+          akun: coa.filter((a) => a.tipe === 'PENDAPATAN' && a.aktif !== false),
         },
       ];
     return [];
@@ -537,6 +592,17 @@ export function FormTransaksiTerpandu({
           ...(nilai.alasan ? { alasan: nilai.alasan } : {}),
         });
       }
+      if (konfigurasi.mode === 'PENDAPATAN_PIUTANG') {
+        return buatJurnalCatatPiutang({
+          tanggal: nilai.tanggal,
+          akunPendapatan: nilai.akunLawan,
+          nominal: nilai.nominal,
+          keterangan: nilai.keterangan,
+          daftarAkun: coa,
+          ...(nilai.noBukti ? { noBukti: nilai.noBukti } : {}),
+          ...(nilai.alasan ? { alasan: nilai.alasan } : {}),
+        });
+      }
       return konfigurasi.buat({
         tanggal: nilai.tanggal,
         akunKas: nilai.akunKas,
@@ -558,7 +624,7 @@ export function FormTransaksiTerpandu({
     if (pindah) {
       if (!akunKas || !akunKe)
         return { input: null as JurnalInput | null, error: null };
-    } else if (bebanUtang) {
+    } else if (bebanUtang || pendapatanPiutang) {
       if (!akunLawan) return { input: null as JurnalInput | null, error: null };
     } else if (bayarUtang) {
       if (!akunKas) return { input: null as JurnalInput | null, error: null };
@@ -595,6 +661,7 @@ export function FormTransaksiTerpandu({
     keterangan,
     konfigurasi.keteranganPratinjau,
     nominal,
+    pendapatanPiutang,
     pindah,
     susunJurnal,
     tanggal,
@@ -605,7 +672,7 @@ export function FormTransaksiTerpandu({
 
   const akunLengkap = pindah
     ? Boolean(akunKas && akunKe && akunKas !== akunKe)
-    : bebanUtang
+    : bebanUtang || pendapatanPiutang
       ? Boolean(akunLawan)
       : bayarUtang
         ? Boolean(akunKas)
@@ -659,6 +726,11 @@ export function FormTransaksiTerpandu({
       const utang = 'Utang Usaha (2060) — berkurang';
       const kas = `Kas/Bank — ${labelAkun(akunKas)} (berkurang)`;
       return i === 0 ? utang : kas;
+    }
+    if (konfigurasi.mode === 'PENDAPATAN_PIUTANG') {
+      const piutang = 'Piutang (1050) — bertambah';
+      const pendapatan = `Pendapatan — ${labelAkun(akunLawan)} (diakui)`;
+      return i === 0 ? piutang : pendapatan;
     }
     const kas = `${konfigurasi.labelKasBaris} — ${labelAkun(akunKas)}`;
     const lawan = `${konfigurasi.labelLawanBaris} — ${labelAkun(akunLawan)}`;
@@ -974,6 +1046,32 @@ export function FormTransaksiTerpandu({
             <PetunjukAkunKembar kode={akunLawan} />
             <span className="mt-1 block text-helper text-stone-500">
               {konfigurasi.hintBeban}
+            </span>
+          </Field>
+        ) : konfigurasi.mode === 'PENDAPATAN_PIUTANG' ? (
+          <Field label={konfigurasi.labelPendapatan}>
+            <Select
+              value={akunLawan}
+              disabled={busy || memuat}
+              onChange={(e) => {
+                setAkunLawan(e.target.value);
+                setDirty(true);
+              }}
+            >
+              <option value="">— Pilih akun pendapatan —</option>
+              {grupLawan.map((grup) => (
+                <optgroup key={grup.label} label={grup.label}>
+                  {grup.akun.map((a) => (
+                    <option key={a.kode} value={a.kode}>
+                      {a.kode} — {a.nama}
+                    </option>
+                  ))}
+                </optgroup>
+              ))}
+            </Select>
+            <PetunjukAkunKembar kode={akunLawan} />
+            <span className="mt-1 block text-helper text-stone-500">
+              {konfigurasi.hintPendapatan}
             </span>
           </Field>
         ) : konfigurasi.mode === 'BAYAR_UTANG' ? (

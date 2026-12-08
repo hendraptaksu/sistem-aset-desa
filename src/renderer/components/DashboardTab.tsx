@@ -31,7 +31,8 @@ export type DashboardFormTransaksi =
   | 'BAYAR'
   | 'PINDAH'
   | 'CATAT_UTANG'
-  | 'BAYAR_UTANG';
+  | 'BAYAR_UTANG'
+  | 'CATAT_PIUTANG';
 
 /** Jenis jalur restore yang dipakai untuk menyusun pesan sukses. */
 export type JenisRestore = 'db' | 'lengkap';
@@ -482,6 +483,13 @@ export function DashboardTab({
                 onClick={() => onBukaTab('transaksi', 'BAYAR_UTANG')}
               >
                 Bayar Utang
+              </Button>
+              <Button
+                disabled={sibuk}
+                variant="ghost"
+                onClick={() => onBukaTab('transaksi', 'CATAT_PIUTANG')}
+              >
+                Catat Piutang
               </Button>
             </div>
           </Card>

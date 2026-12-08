@@ -245,14 +245,16 @@ describe('DB-23b — master Pihak + jurnal_pihak dihapus dari UI/API', () => {
     expect(REVERSAL).not.toContain('jurnal_pihak');
   });
 
-  it('form utang usaha sederhana tersedia di tab Transaksi dan Dashboard', () => {
-    for (const label of ['Catat Utang', 'Bayar Utang']) {
+  it('form utang usaha dan piutang tersedia di tab Transaksi dan Dashboard', () => {
+    for (const label of ['Catat Utang', 'Bayar Utang', 'Catat Piutang']) {
       expect(TRANSAKSI_TAB, `kartu ${label}`).toContain(label);
       expect(DASHBOARD, `pintasan ${label}`).toContain(label);
     }
     expect(TRANSAKSI_FORM).toContain('Catat Utang Usaha');
     expect(TRANSAKSI_FORM).toContain('Bayar Utang Usaha');
+    expect(TRANSAKSI_FORM).toContain('Catat Piutang');
     expect(TRANSAKSI_FORM).toContain('Utang Usaha (2060)');
+    expect(TRANSAKSI_FORM).toContain('Piutang (1050)');
     expect(TRANSAKSI_FORM).not.toContain('Pihak (wajib)');
     expect(APP).not.toContain('Buka Hutang');
   });

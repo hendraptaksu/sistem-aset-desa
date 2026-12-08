@@ -410,19 +410,24 @@ describe('DB-03 — jalur manual hanya UMUM, transaksi terpandu hanya dokumennya
     }
   });
 
-  it('transaksi terpandu menerima TERIMA/BAYAR/TRANSFER/HUTANG', () => {
-    for (const jenis of ['TERIMA', 'BAYAR', 'TRANSFER', 'HUTANG'] as const) {
+  it('transaksi terpandu menerima TERIMA/BAYAR/TRANSFER/HUTANG/PIUTANG', () => {
+    for (const jenis of [
+      'TERIMA',
+      'BAYAR',
+      'TRANSFER',
+      'HUTANG',
+      'PIUTANG',
+    ] as const) {
       const hasil = validasiBentukTransaksiInput(bentuk(jenis));
       expect(hasil.ok, jenis).toBe(true);
       if (hasil.ok) expect(hasil.input.header.jenis).toBe(jenis);
     }
   });
 
-  it('transaksi terpandu menolak UMUM, PANJAR, PIUTANG, SALDO_AWAL, REVERSAL, dan jenis kosong', () => {
+  it('transaksi terpandu menolak UMUM, PANJAR, SALDO_AWAL, REVERSAL, dan jenis kosong', () => {
     for (const input of [
       bentuk('UMUM'),
       bentuk('PANJAR'),
-      bentuk('PIUTANG'),
       bentuk('SALDO_AWAL'),
       bentuk('REVERSAL'),
       bentuk(),

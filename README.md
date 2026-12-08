@@ -28,7 +28,8 @@ angka turunan yang disimpan mati.
 ## Ringkasan
 
 - Input harian lewat form terpandu: **Terima Uang**, **Bayar**, **Pindah Dana**,
-  **Panjar**, **Catat Utang Usaha**, **Bayar Utang Usaha**, dan **Saldo Awal**.
+  **Panjar**, **Catat Utang Usaha**, **Bayar Utang Usaha**, **Catat Piutang**,
+  dan **Saldo Awal**.
 - **Daftar Akun** untuk menambah, mengubah nama, menonaktifkan, atau menghapus
   akun **Beban/Pendapatan** baru langsung dari aplikasi (tercatat di audit;
   akun langsung dipakai form dan laporan). Akun bawaan boleh dinonaktifkan untuk
