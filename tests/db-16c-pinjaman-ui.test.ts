@@ -446,3 +446,14 @@ describe('T-PJ03 — baris pinjaman dibatalkan', () => {
     expect(UI).toContain('<Badge tone="red">Dibatalkan</Badge>');
   });
 });
+
+describe('T-PJ04 — caption kartu utang tidak dobel', () => {
+  const UI = baca('src/renderer/components/PinjamanTab.tsx');
+  // JSX memecah caption ke beberapa baris; rapikan spasi sebelum diperiksa.
+  const teks = UI.replace(/\s+/g, ' ');
+
+  it('menulis "sisa pokok seluruh riwayat" tanpa pengulangan "sisa pokok"', () => {
+    expect(teks).not.toContain('sisa pokok sisa pokok');
+    expect(teks).toContain('sisa pokok seluruh riwayat');
+  });
+});

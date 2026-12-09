@@ -2601,7 +2601,7 @@ export function PinjamanTab() {
               </div>
               <p className="mt-2 text-sm text-stone-600">
                 {mutasi.pinjaman.kreditur} · {mutasi.periode.label} · sisa pokok
-                sisa pokok seluruh riwayat <b>{formatRp(mutasi.outstanding)}</b>.
+                seluruh riwayat <b>{formatRp(mutasi.outstanding)}</b>.
                 Saldo akhir periode = saldo awal − pokok dibayar; saldo berantai
                 bulan ke bulan.
               </p>
