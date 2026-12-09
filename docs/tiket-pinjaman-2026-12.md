@@ -15,11 +15,11 @@ T-PJ01/T-PJ02 masing-masing punya branch dari `dev`.
 |----|-----------|-----------|--------|-------|--------|
 | T-PJ01 | P1 | Koreksi/batal pinjaman mode BERJALAN | `feat/pinjaman-koreksi-berjalan` | M | ✅ |
 | T-PJ02 | P2 | Cetak/ekspor Kartu Utang + Rekonsiliasi | `feat/pinjaman-cetak-kartu` | M | ✅ |
-| T-PJ03 | P3 | Baris DIBATALKAN tidak direduksi opacity (ternary mati) | — | S | ⬜ |
-| T-PJ04 | P3 | Typo "sisa pokok sisa pokok" di Kartu Utang | — | S | ⬜ |
-| T-PJ05 | P3 | Tanggal bayar tanpa batas hari ini; label "Pokok awal" BERJALAN menyesatkan | — | S | ⬜ |
-| T-PJ06 | P3 | Dashboard: outstanding pinjaman + peringatan angsuran jatuh tempo terlewat | — | M | ⬜ |
-| T-PJ07 | P3 | Denda otomatis + akrual bunga (menunggu keputusan akuntan) | — | L | ⬜ |
+| T-PJ03 | P3 | Baris DIBATALKAN tidak direduksi opacity (ternary mati) | — | S | ✅ |
+| T-PJ04 | P3 | Typo "sisa pokok sisa pokok" di Kartu Utang | — | S | ✅ |
+| T-PJ05 | P3 | Tanggal bayar tanpa batas hari ini; label "Pokok awal" BERJALAN menyesatkan | — | S | ✅ |
+| T-PJ06 | P3 | Dashboard: outstanding pinjaman + peringatan angsuran jatuh tempo terlewat | — | M | ✅ |
+| T-PJ07 | P3 | Denda otomatis + akrual bunga (menunggu keputusan akuntan) | — | L | ⛔ |
 
 Status: ⬜ belum · 🔶 berjalan · ✅ selesai · ⛔ batal
 
@@ -107,19 +107,19 @@ Status: ⬜ belum · 🔶 berjalan · ✅ selesai · ⛔ batal
 
 ## Backlog (T-PJ03–T-PJ07)
 
-- **T-PJ03** `PinjamanTab.tsx` ~L1554–1559: kedua cabang ternary menghasilkan
-  className identik; baris DIBATALKAN tidak direduksi opacity seperti klaim
-  komentarnya. Sederhanakan atau terapkan opacity.
-- **T-PJ04** `PinjamanTab.tsx` ~L2316: caption "sisa pokok sisa pokok seluruh
-  riwayat" — hapus dobel.
-- **T-PJ05** (a) input "Tanggal bayar" pada form bayar tanpa `max=tanggalLokal()`
-  (penolakan tanggal masa depan baru muncul dari server); (b) untuk mode
-  BERJALAN, kolom "Pokok awal" menampilkan sisa pokok (header `pokok_awal` diisi
-  sisa) — relabel atau tampilkan beda label bila `jurnal_pencairan_id` null.
-- **T-PJ06** Dashboard tidak menampilkan outstanding pinjaman; tidak ada tanda
-  angsuran lewat jatuh tempo (tunggakan) di daftar/dashboard.
-- **T-PJ07** Keputusan akuntan diperlukan (lihat pertanyaan di bawah); setelah
-  diputuskan, barulah desain fitur denda otomatis/akrual bunga.
+- **T-PJ03** ✅ `PinjamanTab.tsx`: ternary mati dihapus; baris DIBATALKAN kini
+  memakai `opacity-60` (badge tetap terbaca). Commit `3e03f77`.
+- **T-PJ04** ✅ Caption Kartu Utang menjadi "sisa pokok seluruh riwayat".
+  Commit `9583e14`.
+- **T-PJ05** ✅ (a) input "Tanggal bayar" memakai `max={tanggalLokal()}`;
+  (b) header menjadi "Pokok awal / sisa" + anotasi "sisa awal, bukan pokok
+  awal" pada baris BERJALAN. Commit `3803da8`.
+- **T-PJ06** ✅ Dashboard menampilkan kartu "Pinjaman LPD" (jumlah aktif,
+  outstanding) + peringatan `role="alert"` untuk angsuran lewat jatuh tempo,
+  dengan pintasan ke tab Pinjaman. Commit `c30d7c6`.
+- **T-PJ07** ⛔ **Ditunda** — keputusan akuntan diperlukan (lihat pertanyaan di
+  bawah); belum ada kode yang diubah. Setelah diputuskan, barulah desain fitur
+  denda otomatis/akrual bunga.
 
 ### Pertanyaan untuk akuntan pendamping (prasyarat T-PJ07)
 
