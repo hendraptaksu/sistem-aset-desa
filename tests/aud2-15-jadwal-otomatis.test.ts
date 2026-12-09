@@ -19,11 +19,8 @@ import { openDb } from '../src/db/database.js';
 import { buatPinjaman } from '../src/db/pinjaman.js';
 import { formatRp } from '../src/utils/format.js';
 import { bacaPinjamanUi } from './helpers/pinjamanUi.js';
-import {
-  KontrolJadwalOtomatis,
-  PinjamanTab,
-  bolehIsiJadwalOtomatis,
-} from '../src/renderer/components/PinjamanTab.js';
+import { KontrolJadwalOtomatis, bolehIsiJadwalOtomatis } from '../src/renderer/components/PinjamanTab.js';
+import { LangkahJadwal } from '../src/renderer/components/pinjaman/LangkahJadwal.js';
 
 const RP = (rupiah: number): number => rupiah * 100;
 const TARGET = RP(10_000_000);
@@ -280,7 +277,26 @@ describe('AUD2-15 — kontrol UI generator jadwal', () => {
   });
 
   it('terpasang di bagian Jadwal angsuran pada form Pinjaman LPD', () => {
-    const html = renderToStaticMarkup(createElement(PinjamanTab));
+    const html = renderToStaticMarkup(
+      createElement(LangkahJadwal, {
+        mode: 'PENCAIRAN',
+        targetPokok: TARGET,
+        totalPokokJadwal: TARGET,
+        cocokPokok: true,
+        tenor: '3',
+        bungaRencana: 0,
+        busy: false,
+        jadwal: [
+          { ke: 1, jatuh_tempo: '2025-02-01', pokok: TARGET, bunga: 0, catatan: '' },
+        ],
+        infoJadwal: null,
+        onBungaRencana: () => undefined,
+        onMintaIsiJadwal: () => undefined,
+        onUbahJadwal: () => undefined,
+        onTambahJadwal: () => undefined,
+        onHapusJadwal: () => undefined,
+      }),
+    );
     expect(html).toContain('Jadwal angsuran (input manual)');
     expect(html).toContain('Bunga rencana per bulan (Rp)');
     expect(html).toContain('Isi Jadwal Otomatis dari Tenor');

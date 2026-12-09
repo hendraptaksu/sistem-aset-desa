@@ -1,6 +1,8 @@
 import type { BarisJadwalAngsuran } from '../../../core/pinjamanAngsuran.js';
 import type { Pinjaman, PinjamanAngsuran, PinjamanBayar } from '../../../core/types.js';
 import type { ModePinjamanApi } from '../../lib/api.js';
+import { tanggalKalenderValid } from '../../../core/posting.js';
+import { formatRp } from '../../../utils/format.js';
 import { tanggalLokal } from '../../../utils/tanggal.js';
 
 export type BarisJadwal = BarisJadwalAngsuran;
@@ -71,6 +73,68 @@ export function formBerisiData(f: {
     f.tenor.trim() !== TENOR_AWAL ||
     jadwalBerisiData(f.jadwal)
   );
+}
+
+/**
+ * UI-PJ02: validasi langkah 1 wizard "Data pinjaman". Tenor opsional, tetapi
+ * bila diisi harus bilangan bulat > 0. Pesan memakai bahasa operator dan
+ * dikembalikan sebagai string agar mudah ditampilkan dekat tombol Lanjut.
+ */
+export function alasanLangkahData(f: {
+  mode: ModePinjamanApi;
+  tanggal: string;
+  kreditur: string;
+  pokok: number;
+  sisaPokok: number;
+  akunKas: string;
+  akunBunga: string;
+  tenor: string;
+}): string | null {
+  const target = f.mode === 'PENCAIRAN' ? f.pokok : f.sisaPokok;
+  const tenorTeks = f.tenor.trim();
+  const tenorAngka = Number(tenorTeks);
+  if (!f.kreditur.trim()) return 'Nama kreditur/LPD wajib diisi.';
+  if (!tanggalKalenderValid(f.tanggal))
+    return 'Tanggal pinjaman belum diisi atau tidak valid.';
+  if (f.tanggal > tanggalLokal())
+    return 'Tanggal pinjaman tidak boleh melewati hari ini.';
+  if (!Number.isSafeInteger(target) || target <= 0)
+    return f.mode === 'PENCAIRAN'
+      ? 'Pokok pinjaman wajib diisi lebih dari 0.'
+      : 'Sisa pokok pinjaman wajib diisi lebih dari 0.';
+  if (f.mode === 'PENCAIRAN' && !f.akunKas)
+    return 'Akun kas penerima pinjaman wajib dipilih.';
+  if (!f.akunBunga) return 'Akun bunga pinjaman wajib dipilih.';
+  if (
+    tenorTeks !== '' &&
+    (!Number.isSafeInteger(tenorAngka) || tenorAngka <= 0)
+  )
+    return 'Tenor pinjaman harus bilangan bulat lebih dari 0 bulan.';
+  return null;
+}
+
+/**
+ * UI-PJ02: validasi langkah 2 wizard "Jadwal angsuran". Operator hanya boleh
+ * lanjut ke pemeriksaan setelah total pokok jadwal sama dengan target dan
+ * setiap baris punya jatuh tempo (aturan yang sama dengan penyimpanan).
+ */
+export function alasanLangkahJadwal(f: {
+  mode: ModePinjamanApi;
+  targetPokok: number;
+  totalPokokJadwal: number;
+  cocokPokok: boolean;
+  jadwal: BarisJadwal[];
+}): string | null {
+  if (f.jadwal.length === 0) return 'Minimal satu baris jadwal angsuran.';
+  if (f.jadwal.some((r) => !r.jatuh_tempo))
+    return 'Setiap baris jadwal wajib memiliki tanggal jatuh tempo.';
+  if (!f.cocokPokok)
+    return (
+      `Total pokok jadwal (${formatRp(f.totalPokokJadwal)}) harus sama dengan ` +
+      `${f.mode === 'PENCAIRAN' ? 'pokok pinjaman' : 'sisa pokok'} ` +
+      `(${formatRp(f.targetPokok)}).`
+    );
+  return null;
 }
 
 /** State form bayar angsuran (DB-16d). */

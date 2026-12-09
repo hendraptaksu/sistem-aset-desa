@@ -23,6 +23,8 @@ import {
 import { useTabGuard } from '../../lib/tabGuard.js';
 import { PESAN_MUAT_GAGAL, pesanError } from '../../../utils/pesanError.js';
 import {
+  alasanLangkahData,
+  alasanLangkahJadwal,
   barisBaru,
   batasPeriodeMutasi,
   formBerisiData,
@@ -75,6 +77,10 @@ export function usePinjamanTab() {
   // UI-A25: konfirmasi terpisah untuk tenor besar (61..360 baris) sebelum
   // generator benar-benar merender baris jadwalnya.
   const [konfirmasiJadwalBesar, setKonfirmasiJadwalBesar] = useState(false);
+  // UI-PJ02 — wizard modal "Catat Pinjaman Baru".
+  const [wizardBuka, setWizardBuka] = useState(false);
+  const [langkahWizard, setLangkahWizard] = useState<1 | 2 | 3>(1);
+  const [konfirmasiBuangIsian, setKonfirmasiBuangIsian] = useState(false);
   // UI-A25: hasil sukses generator diumumkan inline di dekat seksi jadwal,
   // bukan lewat info simpan di kepala form.
   const [infoJadwal, setInfoJadwal] = useState<string | null>(null);
@@ -175,6 +181,23 @@ export function usePinjamanTab() {
               : !cocokPokok
                 ? 'Total pokok jadwal belum sama dengan target pokok.'
                 : null;
+  const alasanLangkahSatu = alasanLangkahData({
+    mode,
+    tanggal,
+    kreditur,
+    pokok,
+    sisaPokok,
+    akunKas,
+    akunBunga,
+    tenor,
+  });
+  const alasanLangkahDua = alasanLangkahJadwal({
+    mode,
+    targetPokok,
+    totalPokokJadwal,
+    cocokPokok,
+    jadwal,
+  });
   const batasMutasi = batasPeriodeMutasi(mutasiTahun, mutasiBulan);
   const jumlahSelisihRekonsiliasi = rekonsiliasi.filter((r) => !r.cocok).length;
   // UI-A14: baris daftar hanya dirender setelah muat sukses dan tidak gagal.
@@ -187,19 +210,20 @@ export function usePinjamanTab() {
   // manual di banyak titik. Form pinjaman utama dihitung dari field-fieldnya
   // (formBerisiData); form bayar ikut dihitung hanya saat operator mengubah
   // isian dari prefill (prefill murni tidak dihitung isian — UI-A12).
+  const isianFormPinjaman = {
+    mode,
+    tanggal,
+    kreditur,
+    pokok,
+    sisaPokok,
+    tenor,
+    catatan,
+    noBukti,
+    bungaRencana,
+    jadwal,
+  };
   const dirtyKini =
-    formBerisiData({
-      mode,
-      tanggal,
-      kreditur,
-      pokok,
-      sisaPokok,
-      tenor,
-      catatan,
-      noBukti,
-      bungaRencana,
-      jadwal,
-    }) || (bayar !== null && bayarTersentuh);
+    formBerisiData(isianFormPinjaman) || (bayar !== null && bayarTersentuh);
 
   useEffect(() => {
     setDirty(dirtyKini);
@@ -365,6 +389,71 @@ export function usePinjamanTab() {
     // formBerisiData otomatis menandai tab bersih.
   }
 
+  // UI-PJ02 — navigasi wizard modal. Pindah langkah hanya mengubah indeks;
+  // seluruh isian tetap di state hook ini sehingga tidak ada yang hilang.
+  function bukaWizard(): void {
+    setWizardBuka(true);
+    setLangkahWizard(1);
+    setErr(null);
+    setInfo(null);
+    setInfoJadwal(null);
+    setPesanKonfirmasi(null);
+    setErrorKonfirmasi(null);
+    setKonfirmasiBuangIsian(false);
+  }
+
+  function tutupWizardTanpaKonfirmasi(): void {
+    setWizardBuka(false);
+    setLangkahWizard(1);
+    setKonfirmasiBuangIsian(false);
+    setErr(null);
+    setInfoJadwal(null);
+  }
+
+  function tutupWizardMinta(): void {
+    if (busy) return;
+    if (formBerisiData(isianFormPinjaman)) {
+      setKonfirmasiBuangIsian(true);
+      return;
+    }
+    tutupWizardTanpaKonfirmasi();
+  }
+
+  function batalTutupWizard(): void {
+    setKonfirmasiBuangIsian(false);
+  }
+
+  function konfirmasiTutupWizard(): void {
+    resetForm();
+    setErr(null);
+    tutupWizardTanpaKonfirmasi();
+  }
+
+  function lanjutWizard(): void {
+    if (langkahWizard === 1) {
+      if (alasanLangkahSatu) {
+        setErr(alasanLangkahSatu);
+        return;
+      }
+      setErr(null);
+      setLangkahWizard(2);
+      return;
+    }
+    if (langkahWizard === 2) {
+      if (alasanLangkahDua) {
+        setErr(alasanLangkahDua);
+        return;
+      }
+      setErr(null);
+      setLangkahWizard(3);
+    }
+  }
+
+  function kembaliWizard(): void {
+    setErr(null);
+    setLangkahWizard((sebelum) => (sebelum === 3 ? 2 : 1));
+  }
+
   async function simpan(alasanPeringatan?: string): Promise<void> {
     if (busyRef.current) return;
     // Form bayar yang sudah diedit tidak boleh hilang diam-diam saat form
@@ -468,6 +557,11 @@ export function usePinjamanTab() {
             : 'Tidak ada jurnal pencairan baru; sisa pokok memakai Saldo Awal 2050.'),
       );
       resetForm();
+      // UI-PJ02: modal wizard menutup setelah sukses; hasil simpan tampil
+      // sebagai InfoBox di halaman (bukan hanya di dalam modal).
+      setWizardBuka(false);
+      setLangkahWizard(1);
+      setKonfirmasiBuangIsian(false);
       setBayar(null);
       setBayarTersentuh(false);
       setDetailId('');
@@ -1058,6 +1152,9 @@ export function usePinjamanTab() {
     bungaRencana,
     konfirmasiJadwalOtomatis,
     konfirmasiJadwalBesar,
+    wizardBuka,
+    langkahWizard,
+    konfirmasiBuangIsian,
     infoJadwal,
     pesanKonfirmasi,
     errorKonfirmasi,
@@ -1125,6 +1222,12 @@ export function usePinjamanTab() {
     setAlasanPembatalan,
     setAlasanHapusBerjalan,
     // aksi
+    bukaWizard,
+    tutupWizardMinta,
+    batalTutupWizard,
+    konfirmasiTutupWizard,
+    lanjutWizard,
+    kembaliWizard,
     ubahMode,
     ubahJadwal,
     tambahJadwal,

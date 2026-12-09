@@ -1,11 +1,17 @@
 import { SaldoAwalGuard } from './SaldoAwalGuard.js';
-import { KonfirmasiModal, PeringatanModal } from './ui.js';
-import { FormPinjaman } from './pinjaman/FormPinjaman.js';
+import {
+  ALASAN_SIBUK,
+  Button,
+  InfoBox,
+  KonfirmasiModal,
+  PeringatanModal,
+} from './ui.js';
 import { DaftarPinjaman } from './pinjaman/DaftarPinjaman.js';
 import { RekonsiliasiPinjaman } from './pinjaman/RekonsiliasiPinjaman.js';
 import { KartuUtangPinjaman } from './pinjaman/KartuUtangPinjaman.js';
 import { ModalPembatalan } from './pinjaman/ModalPembatalan.js';
 import { ModalHapusBerjalan } from './pinjaman/ModalHapusBerjalan.js';
+import { WizardPinjaman } from './pinjaman/WizardPinjaman.js';
 import { usePinjamanTab } from './pinjaman/usePinjamanTab.js';
 
 export { bolehIsiJadwalOtomatis, KontrolJadwalOtomatis } from './pinjaman/jadwal.js';
@@ -16,47 +22,29 @@ export function PinjamanTab() {
 
   return (
     <div className="space-y-4">
-      <h1 className="sr-only">Pinjaman LPD</h1>
-      <FormPinjaman
-        mode={p.mode}
-        onUbahMode={p.ubahMode}
-        busy={p.busy}
-        err={p.err}
-        info={p.info}
-        tanggal={p.tanggal}
-        onTanggal={p.setTanggal}
-        kreditur={p.kreditur}
-        onKreditur={p.setKreditur}
-        pokok={p.pokok}
-        onPokok={p.setPokok}
-        sisaPokok={p.sisaPokok}
-        onSisaPokok={p.setSisaPokok}
-        akunKas={p.akunKas}
-        onAkunKas={p.setAkunKas}
-        akunBunga={p.akunBunga}
-        onAkunBunga={p.setAkunBunga}
-        tenor={p.tenor}
-        onTenor={p.setTenor}
-        catatan={p.catatan}
-        onCatatan={p.setCatatan}
-        noBukti={p.noBukti}
-        onNoBukti={p.setNoBukti}
-        kasList={p.kasList}
-        bungaList={p.bungaList}
-        jadwal={p.jadwal}
-        onUbahJadwal={p.ubahJadwal}
-        onTambahJadwal={p.tambahJadwal}
-        onHapusJadwal={p.hapusJadwal}
-        targetPokok={p.targetPokok}
-        totalPokokJadwal={p.totalPokokJadwal}
-        cocokPokok={p.cocokPokok}
-        bungaRencana={p.bungaRencana}
-        onBungaRencana={p.setBungaRencana}
-        infoJadwal={p.infoJadwal}
-        onMintaIsiJadwal={p.mintaIsiJadwalOtomatis}
-        alasanSimpan={p.alasanSimpanPinjaman}
-        onSimpan={p.simpan}
-      />
+      <header className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-bold text-stone-900">Pinjaman LPD</h1>
+          <p className="mt-1 max-w-2xl text-sm text-stone-600">
+            Catat pinjaman dari LPD, pantau sisa pokok, dan bayar angsuran.
+            Pencairan baru membuat jurnal otomatis; pinjaman yang sudah berjalan
+            memakai Saldo Awal 2050.
+          </p>
+        </div>
+        <Button
+          disabled={p.busy}
+          title={p.busy ? ALASAN_SIBUK : undefined}
+          onClick={p.bukaWizard}
+        >
+          Catat Pinjaman Baru
+        </Button>
+      </header>
+
+      {p.info && (
+        <InfoBox testId="info-pinjaman">{p.info}</InfoBox>
+      )}
+
+      <WizardPinjaman p={p} />
 
       <DaftarPinjaman
         list={p.list}
@@ -93,6 +81,7 @@ export function PinjamanTab() {
         onBayarErr={p.setBayarErr}
         onSimpanBayar={p.simpanBayar}
         onBatalBayar={p.batalBayar}
+        onCatatBaru={p.bukaWizard}
       />
 
       <RekonsiliasiPinjaman
@@ -119,6 +108,18 @@ export function PinjamanTab() {
         onUbahBulan={p.setMutasiBulan}
         onToggleBulan={p.toggleMutasiBulan}
       />
+
+      {p.konfirmasiBuangIsian && (
+        <KonfirmasiModal
+          judul="Buang isian pinjaman?"
+          deskripsi="Isian pinjaman dan jadwal angsuran yang belum disimpan akan hilang."
+          labelYa="Ya, buang isian"
+          labelBatal="Lanjut mengisi"
+          sibuk={p.busy}
+          onBatal={p.batalTutupWizard}
+          onKonfirmasi={p.konfirmasiTutupWizard}
+        />
+      )}
 
       {p.pesanKonfirmasi && (
         <PeringatanModal

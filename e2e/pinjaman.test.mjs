@@ -111,3 +111,142 @@ test('bendahara melanjutkan pembayaran sebagian, membatalkan catatan, dan arus k
       await rm(dir, { recursive: true, force: true });
     }
   });
+
+test('bendahara mencatat pencairan baru lewat wizard tiga langkah',
+  { timeout: 120_000 }, async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'pura-loan-wizard-e2e-'));
+    let app;
+    try {
+      const { ELECTRON_RENDERER_URL: _ignore, ...baseEnv } = process.env;
+      app = await electron.launch({
+        args: ['.', `--user-data-dir=${join(dir, 'profile')}`],
+        cwd: process.cwd(),
+        env: { ...baseEnv, PURA_DB: join(dir, 'pura.db'), PURA_SEED_DEV: 'false' },
+      });
+      const page = await app.firstWindow();
+      await page.getByLabel('PIN baru 6 digit').fill('123456');
+      await page.getByLabel('Ulangi PIN baru', { exact: true }).fill('123456');
+      await page.getByRole('button', { name: 'Simpan PIN', exact: true }).click();
+      await page.getByRole('button', { name: 'Saya sudah mencatat', exact: true }).click();
+
+      // Saldo awal kas yang cukup agar pencairan tidak memicu guard/peringatan.
+      const awal = await page.evaluate(async () => {
+        return window.api.invoke('saldo-awal:posting', {
+          tanggal: '2025-01-01',
+          saldo: [{ akun_kode: '1001', nominal: 50_000_000_000 }],
+        });
+      });
+      assert.equal(awal.ok, true, awal.ok ? '' : awal.error);
+
+      await page.getByRole('navigation', { name: 'Menu utama' })
+        .getByRole('button', { name: 'Pinjaman LPD', exact: true }).click();
+      // Header dan empty state sama-sama punya CTA; klik yang di header.
+      await page.getByRole('button', { name: 'Catat Pinjaman Baru', exact: true })
+        .first().click();
+
+      const modal = page.getByRole('dialog', { name: 'Catat Pinjaman Baru', exact: true });
+      await modal.getByText('Data pinjaman', { exact: true }).waitFor();
+
+      // Tanpa isian, tutup langsung tanpa konfirmasi.
+      await modal.getByRole('button', { name: 'Batal', exact: true }).click();
+      await modal.waitFor({ state: 'detached' });
+      assert.equal(
+        await page.getByRole('dialog', { name: 'Buang isian pinjaman?', exact: true }).count(),
+        0,
+      );
+      await page.getByRole('button', { name: 'Catat Pinjaman Baru', exact: true })
+        .first().click();
+      await modal.getByText('Data pinjaman', { exact: true }).waitFor();
+
+      // Langkah 1 — data pinjaman.
+      await modal.getByLabel('Kreditur / LPD', { exact: true }).fill('LPD Wizard E2E');
+      await modal.getByLabel('Tanggal pencairan', { exact: true }).fill('2025-02-01');
+      await modal.getByLabel('Pokok pinjaman (Rp)', { exact: true }).fill('1.000.000');
+      await modal.getByLabel('Tenor (bulan, opsional)', { exact: true }).fill('3');
+      await modal.getByLabel('Akun kas / bank penerima').selectOption('1001');
+      await modal.getByLabel('Akun bunga pinjaman').selectOption('5063');
+
+      // Dengan isian, Escape meminta konfirmasi dan "Lanjut mengisi"
+      // mempertahankan seluruh isian.
+      await page.keyboard.press('Escape');
+      const konfirmasi = page.getByRole('dialog', { name: 'Buang isian pinjaman?', exact: true });
+      await konfirmasi.waitFor();
+      await konfirmasi.getByRole('button', { name: 'Lanjut mengisi', exact: true }).click();
+      await konfirmasi.waitFor({ state: 'detached' });
+      assert.equal(
+        await modal.getByLabel('Kreditur / LPD', { exact: true }).inputValue(),
+        'LPD Wizard E2E',
+      );
+      await modal.getByRole('button', { name: 'Lanjut', exact: true }).click();
+
+      // Langkah 2 — jadwal angsuran lewat generator tenor.
+      await modal.getByText('Jadwal angsuran (input manual)', { exact: true }).waitFor();
+      await modal.getByRole('button', { name: 'Isi Jadwal Otomatis dari Tenor', exact: true }).click();
+      await modal.getByText('Total pokok jadwal sudah cocok.', { exact: true }).waitFor();
+      await modal.getByRole('button', { name: 'Lanjut', exact: true }).click();
+
+      // Langkah 3 — periksa ringkasan dan konsekuensi jurnal.
+      await modal.getByText('Periksa & simpan', { exact: true }).waitFor();
+      assert.equal(await modal.getByText('LPD Wizard E2E', { exact: true }).count(), 1);
+      assert.equal(await modal.getByText('3 baris', { exact: true }).count(), 1);
+      await modal.getByText(/jurnal pencairan otomatis/i).waitFor();
+      await modal.getByRole('button', { name: 'Simpan Pinjaman', exact: true }).click();
+      await modal.waitFor({ state: 'detached' });
+
+      // Hasil sukses tampil sebagai InfoBox di halaman, bukan hanya di modal.
+      const info = page.getByTestId('info-pinjaman');
+      await info.waitFor();
+      assert.match(await info.innerText(), /LPD Wizard E2E/);
+
+      const hasil = await page.evaluate(async () => {
+        const list = await window.api.invoke('pinjaman:list');
+        if (!list.ok) throw new Error(list.error);
+        const item = list.data.find((p) => p.kreditur === 'LPD Wizard E2E');
+        if (!item) throw new Error('pinjaman hasil wizard tidak ditemukan');
+        const detail = await window.api.invoke('pinjaman:detail', item.id);
+        if (!detail.ok) throw new Error(detail.error);
+        const jurnalList = await window.api.invoke('jurnal:list', { jenis: 'HUTANG', limit: 100 });
+        if (!jurnalList.ok) throw new Error(jurnalList.error);
+        const jurnal = jurnalList.data.find(
+          (j) => j.id === detail.data.jurnal_pencairan_id,
+        );
+        return { list: list.data, detail: detail.data, jurnal };
+      });
+
+      assert.equal(hasil.list.length, 1);
+      const total = RP(1_000_000);
+      assert.equal(hasil.detail.pokok_awal, total);
+      assert.equal(hasil.detail.sisa_pokok_awal, total);
+      assert.equal(hasil.detail.status, 'AKTIF');
+      assert.equal(hasil.detail.akun_kas, '1001');
+      assert.equal(hasil.detail.akun_bunga, '5063');
+      assert.equal(hasil.detail.tenor_bulan, 3);
+      assert.ok(hasil.detail.jurnal_pencairan_id);
+      assert.equal(hasil.detail.angsuran.length, 3);
+      assert.equal(
+        hasil.detail.angsuran.reduce((s, a) => s + a.pokok, 0),
+        total,
+      );
+      assert.equal(
+        hasil.detail.angsuran.reduce((s, a) => s + a.bunga, 0),
+        0,
+      );
+
+      assert.ok(hasil.jurnal, 'jurnal pencairan harus tertaut ke pinjaman');
+      assert.equal(hasil.jurnal.jenis, 'HUTANG');
+      assert.equal(hasil.jurnal.total_debit, total);
+      assert.ok(
+        hasil.jurnal.baris.some(
+          (b) => b.akun_kode === '1001' && b.debit === total && b.kredit === 0,
+        ),
+      );
+      assert.ok(
+        hasil.jurnal.baris.some(
+          (b) => b.akun_kode === '2050' && b.debit === 0 && b.kredit === total,
+        ),
+      );
+    } finally {
+      await app?.close();
+      await rm(dir, { recursive: true, force: true });
+    }
+  });

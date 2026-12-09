@@ -59,6 +59,8 @@ export type DaftarPinjamanProps = {
   onBayarErr: (err: string | null) => void;
   onSimpanBayar: (konfirmasi?: boolean) => void;
   onBatalBayar: () => void;
+  /** UI-PJ02: CTA di empty state membuka wizard catat pinjaman. */
+  onCatatBaru: () => void;
 };
 
 export function DaftarPinjaman({
@@ -96,6 +98,7 @@ export function DaftarPinjaman({
   onBayarErr,
   onSimpanBayar,
   onBatalBayar,
+  onCatatBaru,
 }: DaftarPinjamanProps) {
   return (
     <Card>
@@ -746,8 +749,11 @@ export function DaftarPinjaman({
             })}
             {daftarSiap && list.length === 0 && (
               <tr>
-                <td colSpan={8} className="py-4 text-center text-stone-500">
-                  Belum ada pinjaman LPD.
+                <td colSpan={8} className="py-6 text-center text-stone-500">
+                  <p>Belum ada pinjaman LPD.</p>
+                  <Button className="mt-3" onClick={onCatatBaru}>
+                    Catat Pinjaman Baru
+                  </Button>
                 </td>
               </tr>
             )}
