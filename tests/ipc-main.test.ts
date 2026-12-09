@@ -220,6 +220,7 @@ const CHANNEL_IPC = [
   'pinjaman:bayar-batal',
   'pinjaman:batal',
   'pinjaman:detail',
+  'pinjaman:hapus',
   'pinjaman:list',
   'pinjaman:mutasi',
   'pinjaman:pembayaran',
@@ -237,11 +238,11 @@ const CHANNEL_IPC = [
 ];
 
 describe('P2-7 — registrasi handler IPC', () => {
-  it('mendaftarkan seluruh 70 channel lewat deps.handle', () => {
+  it('mendaftarkan seluruh 71 channel lewat deps.handle', () => {
     const env = buatEnv();
-    expect(env.handlers.size).toBe(70);
+    expect(env.handlers.size).toBe(71);
     expect([...env.handlers.keys()].sort()).toEqual([...CHANNEL_IPC].sort());
-    expect(CHANNEL_IPC).toHaveLength(70);
+    expect(CHANNEL_IPC).toHaveLength(71);
   });
 
   it('DB-31: channel rekonsiliasi bank sudah tidak terdaftar', () => {
