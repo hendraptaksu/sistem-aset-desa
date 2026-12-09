@@ -556,9 +556,11 @@ export function usePinjamanTab() {
       setKonfirmasiBuangIsian(false);
       setBayar(null);
       setBayarTersentuh(false);
-      setDetailId('');
-      setDetail({});
       await refresh();
+      // UI-PJ07: setelah wizard sukses langsung buka detail pinjaman baru.
+      // Shell memindahkan sub-tab ke Daftar lewat efek `detailId`; InfoBox
+      // hasil simpan tetap tampil di atas panel.
+      await bukaDetail(r.pinjaman.id);
     } catch (e) {
       // Kunci periode memakai kanal alasan yang sama dengan peringatan posting:
       // alasan yang diisi operator diteruskan sebagai alasan jurnal.
@@ -677,13 +679,13 @@ export function usePinjamanTab() {
     terapkanJadwalOtomatis();
   }
 
-  async function toggleDetail(id: string): Promise<void> {
-    if (detailId === id) {
-      // UI-PJ03: form bayar berada di modal terpisah, jadi menutup detail tidak
-      // lagi menyembunyikan isian pembayaran yang sudah diedit.
-      setDetailId('');
-      return;
-    }
+  /**
+   * UI-PJ07 — buka drill-down detail satu pinjaman. Pengganti `toggleDetail`:
+   * daftar tidak lagi memperluas baris, sehingga membuka/menutup detail
+   * adalah dua aksi eksplisit.
+   */
+  async function bukaDetail(id: string): Promise<void> {
+    if (!id || detailId === id) return;
     setDetailId(id);
     // UI-A06: buka seksi detail selalu mulai bersih agar hasil aksi pinjaman
     // lain tidak ikut tampil di seksi ini.
@@ -699,6 +701,11 @@ export function usePinjamanTab() {
     } finally {
       setDetailBusy('');
     }
+  }
+
+  /** UI-PJ07 — kembali ke daftar; filter dan posisi gulir diurus shell. */
+  function tutupDetail(): void {
+    setDetailId('');
   }
 
   function mulaiBayar(p: Pinjaman, a: PinjamanAngsuran): void {
@@ -1233,7 +1240,8 @@ export function usePinjamanTab() {
     mintaIsiJadwalOtomatis,
     lanjutSetelahKonfirmasiJadwalBesar,
     simpan,
-    toggleDetail,
+    bukaDetail,
+    tutupDetail,
     mulaiBayar,
     ubahBayar,
     batalBayar,

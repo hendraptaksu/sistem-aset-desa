@@ -1,4 +1,4 @@
-import { useId, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { SaldoAwalGuard } from './SaldoAwalGuard.js';
 import {
   ALASAN_SIBUK,
@@ -13,6 +13,11 @@ import {
   type SubTabItem,
 } from './ui.js';
 import { DaftarPinjaman } from './pinjaman/DaftarPinjaman.js';
+import { DetailPinjaman } from './pinjaman/DetailPinjaman.js';
+import {
+  filterDaftarPinjaman,
+  type FilterStatusPinjaman,
+} from './pinjaman/bantuan.js';
 import { RekonsiliasiModal } from './pinjaman/RekonsiliasiModal.js';
 import { LaporanPinjaman } from './pinjaman/LaporanPinjaman.js';
 import { RingkasanPinjaman } from './pinjaman/RingkasanPinjaman.js';
@@ -40,6 +45,17 @@ export function PinjamanTab() {
   const [subTab, setSubTab] = useState<SubTabPinjaman>('ringkasan');
   const idSubTab = useId();
 
+  // UI-PJ07 — filter daftar hidup di shell agar tidak hilang saat detail
+  // menggantikan daftar. Posisi gulir area utama juga diingat saat membuka
+  // detail dan dipulihkan saat kembali.
+  const [filterStatus, setFilterStatus] = useState<FilterStatusPinjaman>('aktif');
+  const [cariKreditur, setCariKreditur] = useState('');
+  const scrollDaftarRef = useRef(0);
+  const tampilDaftar = useMemo(
+    () => filterDaftarPinjaman(p.list, filterStatus, cariKreditur),
+    [p.list, filterStatus, cariKreditur],
+  );
+
   /**
    * Ganti sub-tab dan kembalikan area gulir utama (`<main>` di App) ke atas.
    * Reset hanya terjadi saat tab benar-benar berganti, bukan saat modal atau
@@ -59,15 +75,52 @@ export function PinjamanTab() {
     p.pilihKartuHutang(id);
   }
 
+  function simpanPosisiGulirDaftar(): void {
+    if (typeof document === 'undefined') return;
+    scrollDaftarRef.current =
+      document.getElementById('main-content')?.scrollTop ?? 0;
+  }
+
+  /** UI-PJ07 — buka detail sambil mengingat posisi gulir daftar. */
+  function bukaDetail(id: string): void {
+    simpanPosisiGulirDaftar();
+    void p.bukaDetail(id);
+  }
+
+  /** UI-PJ07 — kembali ke daftar; filter tetap dan gulir dipulihkan. */
+  function tutupDetail(): void {
+    p.tutupDetail();
+    if (typeof window === 'undefined') return;
+    // Dua frame: tunggu daftar kembali ter-commit dan ter-layout sebelum
+    // memulihkan posisi gulir area utama.
+    window.requestAnimationFrame(() => {
+      window.requestAnimationFrame(() => {
+        const main = document.getElementById('main-content');
+        if (main) main.scrollTop = scrollDaftarRef.current;
+      });
+    });
+  }
+
   /**
-   * UI-PJ06 sementara: Detail dari Ringkasan berpindah ke sub-tab Daftar lalu
-   * membuka jadwal pinjaman tersebut. UI-PJ07 akan menggantinya dengan halaman
-   * drill-down sendiri.
+   * UI-PJ07: Detail dari Ringkasan berpindah ke sub-tab Daftar lalu membuka
+   * halaman drill-down pinjaman tersebut.
    */
   function bukaDetailDariRingkasan(id: string): void {
-    pilihSubTab('daftar');
-    if (p.detailId !== id) void p.toggleDetail(id);
+    if (subTab !== 'daftar') pilihSubTab('daftar');
+    bukaDetail(id);
   }
+
+  // UI-PJ02/07: wizard menyimpan pinjaman baru lalu membuka detailnya; shell
+  // memastikan sub-tab Daftar aktif tanpa mereset posisi gulir. Efek hanya
+  // bereaksi saat detail BARU terbuka, bukan saat operator pindah sub-tab
+  // dari halaman detail (mis. ke Laporan lewat tautan kartu utang).
+  const detailSebelumnyaRef = useRef('');
+  useEffect(() => {
+    const detailBaru =
+      p.detailId !== '' && p.detailId !== detailSebelumnyaRef.current;
+    detailSebelumnyaRef.current = p.detailId;
+    if (detailBaru && subTab !== 'daftar') setSubTab('daftar');
+  }, [p.detailId, subTab]);
 
   return (
     <div className="space-y-4">
@@ -171,31 +224,45 @@ export function PinjamanTab() {
         aria-labelledby={idTabSubTab(idSubTab, 'daftar')}
         hidden={subTab !== 'daftar'}
       >
-        <DaftarPinjaman
-          list={p.list}
-          memuatDaftar={p.memuatDaftar}
-          errDaftar={p.errDaftar}
-          daftarSiap={p.daftarSiap}
-          detail={p.detail}
-          pembayaran={p.pembayaran}
-          detailId={p.detailId}
-          detailBusy={p.detailBusy}
-          errDetail={p.errDetail}
-          infoBatal={p.infoBatal}
-          bayar={p.bayar}
-          bayarBusy={p.bayarBusy}
-          batalBusy={p.batalBusy}
-          hapusBerjalanBusy={p.hapusBerjalanBusy}
-          sibukAksiDaftar={p.sibukAksiDaftar}
-          mutasiPinjamanId={p.mutasiPinjamanId}
-          labelAkun={p.labelAkun}
-          onToggleDetail={p.toggleDetail}
-          onMulaiBayar={p.mulaiBayar}
-          onPilihKartuHutang={bukaKartuHutang}
-          onBukaPembatalan={p.bukaPembatalan}
-          onBukaHapusBerjalan={p.bukaHapusBerjalan}
-          onCatatBaru={p.bukaWizard}
-        />
+        {p.detailId ? (
+          <DetailPinjaman
+            pinjaman={
+              p.detail[p.detailId] ??
+              p.list.find((pinjaman) => pinjaman.id === p.detailId)
+            }
+            pembayaran={p.pembayaran[p.detailId]}
+            memuatDetail={p.detailBusy === p.detailId}
+            errDetail={p.errDetail}
+            infoBatal={p.infoBatal}
+            bayar={p.bayar}
+            bayarBusy={p.bayarBusy}
+            batalBusy={p.batalBusy}
+            hapusBerjalanBusy={p.hapusBerjalanBusy}
+            onTutup={tutupDetail}
+            onMulaiBayar={p.mulaiBayar}
+            onBukaPembatalan={p.bukaPembatalan}
+            onBukaHapusBerjalan={p.bukaHapusBerjalan}
+            onLihatKartuUtang={bukaKartuHutang}
+          />
+        ) : (
+          <DaftarPinjaman
+            list={p.list}
+            tampil={tampilDaftar}
+            memuatDaftar={p.memuatDaftar}
+            errDaftar={p.errDaftar}
+            daftarSiap={p.daftarSiap}
+            filterStatus={filterStatus}
+            cari={cariKreditur}
+            sibukAksiDaftar={p.sibukAksiDaftar}
+            mutasiPinjamanId={p.mutasiPinjamanId}
+            labelAkun={p.labelAkun}
+            onBukaDetail={bukaDetail}
+            onUbahFilter={setFilterStatus}
+            onUbahCari={setCariKreditur}
+            onPilihKartuHutang={bukaKartuHutang}
+            onCatatBaru={p.bukaWizard}
+          />
+        )}
       </div>
 
       <div

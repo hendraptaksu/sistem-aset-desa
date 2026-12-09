@@ -42,7 +42,9 @@ test('bendahara melanjutkan pembayaran sebagian, membatalkan catatan, dan arus k
         .getByRole('button', { name: 'Pinjaman LPD', exact: true }).click();
       // UI-PJ06: Ringkasan adalah sub-tab default; alur jadwal ada di Daftar.
       await page.getByRole('tab', { name: 'Daftar', exact: true }).click();
-      await page.getByRole('button', { name: 'Lihat jadwal', exact: true }).click();
+      // UI-PJ07: jadwal/riwayat tidak lagi expand inline; buka drill-down.
+      await page.getByRole('button', { name: 'Buka detail', exact: true }).click();
+      await page.getByText('Detail Pinjaman LPD', { exact: true }).waitFor();
       await page.getByRole('button', { name: 'Bayar Angsuran', exact: true }).click();
       await page.getByLabel('Tanggal bayar', { exact: true }).fill('2025-03-01');
       await page.getByLabel('Pokok dibayar (Rp)', { exact: true }).fill('0');
@@ -108,6 +110,35 @@ test('bendahara melanjutkan pembayaran sebagian, membatalkan catatan, dan arus k
       await modal.waitFor({ state: 'detached' });
       assert.equal((await loan()).status, 'DIBATALKAN');
       assert.equal((await loan()).outstanding, 0);
+
+      // UI-PJ07: kembali ke daftar mempertahankan filter, dan filter status
+      // menyembunyikan/menampilkan pinjaman dibatalkan.
+      await page.getByRole('button', { name: '← Daftar Pinjaman', exact: true }).click();
+      const filter = page.getByLabel('Filter status pinjaman', { exact: true });
+      assert.equal(await filter.inputValue(), 'aktif');
+      const kosong = page.getByText('Tidak ada pinjaman yang cocok dengan filter.', {
+        exact: true,
+      });
+      await kosong.waitFor();
+      await filter.selectOption('semua');
+      await page.getByText('LPD Regresi UI', { exact: true }).waitFor();
+      // Pencarian kreditur menggabungkan diri dengan filter status.
+      const cari = page.getByLabel('Cari kreditur', { exact: true });
+      await cari.fill('tidak-ada');
+      await kosong.waitFor();
+      await cari.fill('');
+      await filter.selectOption('dibatalkan');
+      await page.getByText('LPD Regresi UI', { exact: true }).waitFor();
+      await filter.selectOption('aktif');
+      await kosong.waitFor();
+
+      // Filter yang dipilih saat membuka detail tetap sama setelah kembali.
+      await filter.selectOption('dibatalkan');
+      await page.getByRole('button', { name: 'Buka detail', exact: true }).click();
+      await page.getByText('Detail Pinjaman LPD', { exact: true }).waitFor();
+      await page.getByRole('button', { name: '← Daftar Pinjaman', exact: true }).click();
+      assert.equal(await filter.inputValue(), 'dibatalkan');
+      await page.getByText('LPD Regresi UI', { exact: true }).waitFor();
     } finally {
       await app?.close();
       await rm(dir, { recursive: true, force: true });
@@ -194,6 +225,19 @@ test('bendahara mencatat pencairan baru lewat wizard tiga langkah',
       await modal.getByText(/jurnal pencairan otomatis/i).waitFor();
       await modal.getByRole('button', { name: 'Simpan Pinjaman', exact: true }).click();
       await modal.waitFor({ state: 'detached' });
+
+      // UI-PJ07: setelah wizard sukses, sub-tab Daftar aktif dan detail
+      // pinjaman baru langsung terbuka.
+      assert.equal(
+        await page.getByRole('tab', { name: 'Daftar', exact: true }).getAttribute('aria-selected'),
+        'true',
+      );
+      await page.getByText('Detail Pinjaman LPD', { exact: true }).waitFor();
+      await page.getByRole('button', { name: '← Daftar Pinjaman', exact: true }).waitFor();
+      await page
+        .locator('[id^="pinjaman-detail-"]')
+        .getByText('LPD Wizard E2E', { exact: true })
+        .waitFor();
 
       // Hasil sukses tampil sebagai InfoBox di halaman, bukan hanya di modal.
       const info = page.getByTestId('info-pinjaman');
@@ -316,6 +360,16 @@ test('bendahara berpindah sub-tab Daftar dan Laporan pada menu Pinjaman LPD',
       assert.equal(await tabLaporan.getAttribute('aria-selected'), 'true');
       await page.getByText('Kartu Utang / Mutasi Bulanan', { exact: true }).waitFor();
       await page.getByText('Saldo awal periode', { exact: true }).waitFor();
+
+      // UI-PJ07: tautan dari halaman detail juga membuka tab Laporan.
+      await tabDaftar.click();
+      await page.getByRole('button', { name: 'Buka detail', exact: true }).click();
+      await page.getByText('Detail Pinjaman LPD', { exact: true }).waitFor();
+      await page
+        .getByRole('button', { name: 'Lihat kartu utang pinjaman ini', exact: true })
+        .click();
+      assert.equal(await tabLaporan.getAttribute('aria-selected'), 'true');
+      await page.getByText('Kartu Utang / Mutasi Bulanan', { exact: true }).waitFor();
     } finally {
       await app?.close();
       await rm(dir, { recursive: true, force: true });

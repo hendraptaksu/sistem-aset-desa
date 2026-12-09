@@ -206,8 +206,8 @@ export function RingkasanPinjaman({
         <div className="mb-3">
           <h2 className="text-lg font-bold">Pinjaman aktif</h2>
           <p className="mt-1 text-sm text-stone-600">
-            Sisa pokok dan jatuh tempo berikutnya. Tombol Detail membuka jadwal
-            di sub-tab Daftar.
+            Sisa pokok dan jatuh tempo berikutnya. Tombol Detail membuka
+            halaman detail pinjaman di sub-tab Daftar.
           </p>
         </div>
 

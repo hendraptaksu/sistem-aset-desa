@@ -163,6 +163,46 @@ export function pinjamanDibatalkan(p: Pinjaman): boolean {
   return p.status === 'DIBATALKAN';
 }
 
+/** UI-PJ07 — filter status daftar pinjaman. */
+export type FilterStatusPinjaman = 'aktif' | 'semua' | 'dibatalkan';
+
+export const PILIHAN_FILTER_PINJAMAN: readonly {
+  id: FilterStatusPinjaman;
+  label: string;
+}[] = [
+  { id: 'aktif', label: 'Aktif' },
+  { id: 'semua', label: 'Semua' },
+  { id: 'dibatalkan', label: 'Dibatalkan' },
+];
+
+/**
+ * UI-PJ07 — logika murni filter daftar: status + pencarian kreditur.
+ * "Aktif" berarti belum dibatalkan (pinjaman lunas tetap tampil sampai
+ * operator memilih filter lain); pencarian tidak membedakan huruf besar/kecil
+ * dan mengabaikan spasi tepi.
+ */
+export function filterDaftarPinjaman(
+  list: Pinjaman[],
+  filter: FilterStatusPinjaman,
+  cari: string,
+): Pinjaman[] {
+  const kueri = cari.trim().toLowerCase();
+  return list.filter((p) => {
+    if (filter === 'aktif' && pinjamanDibatalkan(p)) return false;
+    if (filter === 'dibatalkan' && !pinjamanDibatalkan(p)) return false;
+    if (!kueri) return true;
+    return p.kreditur.toLowerCase().includes(kueri);
+  });
+}
+
+/** UI-PJ07 — status yang dibaca operator di header detail. */
+export type StatusPinjamanTampil = 'Aktif' | 'Dibatalkan' | 'Lunas';
+
+export function statusPinjamanTampil(p: Pinjaman): StatusPinjamanTampil {
+  if (pinjamanDibatalkan(p)) return 'Dibatalkan';
+  return (p.outstanding ?? p.sisa_pokok_awal) === 0 ? 'Lunas' : 'Aktif';
+}
+
 /** Label status angsuran untuk operator; enum mentah tidak ditampilkan. */
 export function labelStatusAngsuran(status: 'BELUM' | 'SEBAGIAN' | 'LUNAS'): string {
   if (status === 'LUNAS') return 'Lunas';
