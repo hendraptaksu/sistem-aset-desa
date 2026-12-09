@@ -446,6 +446,32 @@ test('bendahara membayar angsuran langsung dari Ringkasan dengan isian terisi',
         return r.data;
       }, dibuat);
       assert.equal(pembayaran.length, 0);
+
+      // Buka lagi dan simpan sungguhan: ringkasan harus berubah, bukan hanya
+      // modal terbuka. Modal tertutup setelah simpan dan hasil tampil sebagai
+      // InfoBox di Ringkasan.
+      await page.getByRole('button', { name: 'Bayar', exact: true }).click();
+      await modal.waitFor();
+      await modal.getByRole('button', { name: 'Bayar Angsuran', exact: true }).click();
+      await modal.waitFor({ state: 'detached' });
+
+      const info = page.getByTestId('info-bayar-pinjaman');
+      await info.waitFor();
+      const teksInfo = await info.innerText();
+      assert.match(teksInfo, /Bayar angsuran ke-1 LPD Ringkasan E2E tersimpan/);
+      assert.match(teksInfo, /Sisa pokok sekarang Rp 0/);
+
+      const sesudah = await page.evaluate(async (id) => {
+        const r = await window.api.invoke('pinjaman:detail', id);
+        if (!r.ok) throw new Error(r.error);
+        return r.data;
+      }, dibuat);
+      assert.equal(sesudah.outstanding, 0);
+      assert.equal(sesudah.angsuran[0].status, 'LUNAS');
+      // Angsuran lunas hilang dari daftar "Perlu dibayar" di Ringkasan.
+      await page
+        .getByText('Tidak ada angsuran jatuh tempo bulan ini.', { exact: true })
+        .waitFor();
     } finally {
       await app?.close();
       await rm(dir, { recursive: true, force: true });

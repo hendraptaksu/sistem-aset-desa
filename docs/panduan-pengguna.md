@@ -197,7 +197,8 @@ berubah lewat setoran/penarikan modal atau wizard Saldo Awal.
 
 `2050 HUTANG LAIN-LAIN` adalah pinjaman atau saldo lama; pembayarannya masuk
 kelompok **Pendanaan**. Pinjaman LPD memakai menu **Pinjaman LPD** tersendiri,
-dan angsuran dibayar lewat tombol **Bayar Angsuran** di detail jadwal.
+dan angsuran dibayar lewat modal **Bayar Angsuran** dari sub-tab **Ringkasan**
+atau halaman detail pinjaman.
 Jangan membuat pinjaman baru lewat Jurnal Umum kecuali untuk koreksi
 oleh akuntan pendamping; saldo 2050 lama tetap terbaca di laporan.
 
@@ -226,40 +227,91 @@ Pinjaman LPD dipisahkan dari **rencana** dan **realisasi**:
   masuk sebagai **kredit 2050 di Saldo Awal**. Membuat jurnal pencairan baru
   akan membuat kas dan utang menjadi dobel.
 
+#### Sub-tab Ringkasan, Daftar, dan Laporan
+
+Menu **Pinjaman LPD** tetap satu menu di sidebar, tetapi halamannya dibagi
+menjadi tiga sub-tab: **Ringkasan**, **Daftar**, dan **Laporan**. Tombol
+**Catat Pinjaman Baru** dan **Periksa rekonsiliasi** selalu tersedia di header
+halaman, di sub-tab mana pun.
+
+- **Ringkasan** (default) — menjawab “apa yang perlu dibayar bulan ini”.
+  Menampilkan KPI total sisa pokok pinjaman aktif, jumlah pinjaman aktif, dan
+  jumlah angsuran jatuh tempo bulan ini/terlewat; tabel **Perlu dibayar**
+  dengan tombol **Bayar** per angsuran; serta tabel pinjaman aktif dengan
+  tombol **Detail**. Ada juga CTA **Catat Pinjaman Baru** dan tautan
+  **Periksa rekonsiliasi**.
+- **Daftar** — tabel seluruh pinjaman beserta sisa pokok dan sumber jurnal.
+  Gunakan filter status **Aktif** (default), **Semua**, atau **Dibatalkan**
+  dan kolom pencarian kreditur. Tombol **Buka detail** membuka rincian
+  pinjaman; tombol **Kartu utang** langsung membuka laporan pinjaman itu.
+- **Laporan** — **Kartu Utang / Mutasi Bulanan**, tabel **Jadwal vs
+  Realisasi**, dan tombol cetak/PDF. Bagian ini tidak dihitung ulang saat
+  sub-tab lain aktif.
+
 #### Langkah wizard Pinjaman LPD
 
 Buka menu **Pinjaman LPD** (juga tersedia sebagai kartu di tab **Transaksi**),
-lalu pilih salah satu mode:
+lalu klik **Catat Pinjaman Baru**. Form pencairan tidak lagi permanen di
+halaman; isian muncul sebagai wizard modal tiga langkah dengan tombol
+**Kembali**, **Lanjut**, dan **Simpan Pinjaman**. Pindah langkah tidak
+menghapus isian yang sudah diketik.
 
-1. **Pencairan baru** — isi tanggal pencairan, nama kreditur/LPD, pokok,
-   akun kas/bank penerima, akun bunga (default `5063 BEBAN BUNGA PINJAMAN`),
-   tenor, dan catatan. Saat disimpan, sistem membuat jurnal seimbang
-   **D akun kas penerima / K 2050 HUTANG LAIN-LAIN** dengan keterangan yang
-   memuat nama kreditur, lalu menyimpan pinjaman + jadwal secara atomik.
-2. **Sudah berjalan** — isi kreditur, **sisa pokok saat ini**, tanggal mulai
-   jadwal, akun bunga, tenor, dan catatan. Mode ini **tidak** membuat jurnal
-   pencairan baru. Pastikan sisa pokok sudah tercatat sebagai kredit 2050 di
-   **Saldo Awal**; jika belum, isi Saldo Awal lebih dulu agar 2050 tidak dobel.
-3. **Jadwal angsuran** diisi manual per baris: nomor ke, jatuh tempo, pokok,
-   bunga, dan catatan. Aplikasi tidak menghitung amortisasi sendiri. Total
+1. **Langkah 1 — Data pinjaman.** Pilih mode **Pencairan baru** atau **Sudah
+   berjalan**, lalu isi tanggal, kreditur/LPD, pokok atau sisa pokok, akun
+   kas/bank, akun bunga (default `5063 BEBAN BUNGA PINJAMAN`), tenor, catatan,
+   dan no. bukti bila perlu.
+   - **Pencairan baru** — saat disimpan, sistem membuat jurnal seimbang
+     **D akun kas penerima / K 2050 HUTANG LAIN-LAIN** dengan keterangan yang
+     memuat nama kreditur, lalu menyimpan pinjaman + jadwal secara atomik.
+   - **Sudah berjalan** — mode ini **tidak** membuat jurnal pencairan baru.
+     Pastikan sisa pokok sudah tercatat sebagai kredit 2050 di **Saldo Awal**;
+     jika belum, isi Saldo Awal lebih dulu agar 2050 tidak dobel.
+2. **Langkah 2 — Jadwal angsuran.** Isi jadwal manual per baris: nomor ke,
+   jatuh tempo, pokok, bunga, dan catatan, atau pakai generator tenor untuk
+   mengisi baris otomatis. Aplikasi tidak menghitung amortisasi sendiri. Total
    pokok semua baris wajib sama dengan pokok (mode pencairan) atau sisa pokok
    (mode berjalan); tanggal jatuh tempo tidak boleh mundur dan nomor ke tidak
    boleh ganda. Server menolak simpan bila aturan ini dilanggar.
-4. Setelah tersimpan, pinjaman dan jadwal tampil di **Daftar Pinjaman LPD**.
-   Tombol **Lihat jadwal** menampilkan rincian angsuran dan statusnya. Jurnal
-   pencairan bisa dibuka lewat menu **Jurnal Umum**; pinjaman mode berjalan
-   ditandai **Saldo awal** dan tidak memiliki jurnal pencairan.
+3. **Langkah 3 — Periksa & simpan.** Periksa ringkasan mode, kreditur,
+   nominal, jumlah angsuran, total pokok/bunga, jatuh tempo pertama/terakhir,
+   dan konsekuensi jurnal (PENCAIRAN membuat jurnal; BERJALAN tidak). Klik
+   **Simpan Pinjaman** untuk menyimpan.
+
+Setelah tersimpan, modal tertutup, sub-tab **Daftar** aktif, dan halaman detail
+pinjaman baru langsung terbuka dengan `InfoBox` nomor kreditur. Jurnal
+pencairan bisa dibuka lewat menu **Jurnal Umum**; pinjaman mode berjalan
+ditandai **Saldo awal** dan tidak memiliki jurnal pencairan.
+
+#### Melihat daftar dan detail pinjaman
+
+1. Buka sub-tab **Daftar**. Filter status **Aktif** menyembunyikan pinjaman
+   yang dibatalkan; pilih **Semua** atau **Dibatalkan** untuk menampilkannya.
+   Kolom **Cari kreditur** menyaring daftar berdasarkan nama.
+2. Klik **Buka detail** pada baris pinjaman. Jadwal, riwayat pembayaran, dan
+   tindakan pinjaman tidak lagi terbuka sebagai baris yang memanjang; halaman
+   detail menggantikan daftar.
+3. Halaman detail memuat kreditur, status (aktif/dibatalkan/lunas), tanggal
+   mulai, pokok awal/sisa, sumber jurnal, **Jadwal angsuran** beserta
+   status/sisa per baris, **Riwayat pembayaran**, serta tindakan **Bayar
+   Angsuran**, **Batalkan catatan pencairan**, **Hapus pinjaman berjalan**, dan
+   **Batalkan catatan pembayaran** sesuai kondisinya.
+4. Klik **← Daftar Pinjaman** untuk kembali. Filter dan posisi gulir daftar
+   dipertahankan. Tautan **Lihat kartu utang pinjaman ini** memindahkan ke
+   sub-tab **Laporan** dengan pinjaman tersebut terpilih.
 
 #### Langkah membayar angsuran
 
-1. Buka **Lihat jadwal** pada pinjaman yang akan dibayar. Angsuran **BELUM**
-   menampilkan tombol **Bayar Angsuran**; angsuran **SEBAGIAN** menampilkan
-   **Lanjut Bayar**. Angsuran **LUNAS** tidak dapat dibayar lagi.
-2. Form menampilkan tanggal bayar, akun kas/bank aktif dari master akun,
-   pokok, bunga, denda, dan catatan. Pokok serta bunga otomatis terisi sebesar
-   sisa yang belum dibayar; denda default 0. Nominal yang lebih kecil boleh
-   dicatat sebagai pembayaran sebagian. Setelah tersimpan, sistem menampilkan
-   jumlah yang sudah dibayar dan sisa pokok/bunga.
+1. Dari sub-tab **Ringkasan**, klik **Bayar** pada baris **Perlu dibayar**;
+   atau buka detail pinjaman lalu klik **Bayar Angsuran** pada angsuran
+   **BELUM**. Angsuran **SEBAGIAN** menampilkan **Lanjut Bayar**, sedangkan
+   angsuran **LUNAS** tidak dapat dibayar lagi. Keduanya membuka modal yang
+   sama.
+2. Modal berjudul “Bayar angsuran ke-N — {kreditur}” menampilkan tanggal bayar,
+   akun kas/bank aktif dari master akun, pokok, bunga, denda, dan catatan.
+   Pokok serta bunga otomatis terisi sebesar sisa yang belum dibayar; denda
+   default 0. Nominal yang lebih kecil boleh dicatat sebagai pembayaran
+   sebagian. Setelah tersimpan, modal tertutup dan hasil tampil sebagai
+   `InfoBox` di halaman asal berisi jumlah yang sudah dibayar dan sisa pokok.
 3. Periksa total. Jurnal yang dibuat server selalu seimbang:
    **D 2050 HUTANG LAIN-LAIN sebesar pokok + D akun bunga pinjaman sebesar
    bunga + D 5050 BIAYA LAIN-LAIN sebesar denda / K akun kas/bank sebesar
@@ -271,8 +323,8 @@ lalu pilih salah satu mode:
    berubah oleh pembayaran.
 5. Setelah tersimpan, satu angsuran dapat tetap **SEBAGIAN** dan menerima
    pembayaran berikutnya. Outstanding pinjaman dihitung ulang dari pokok yang
-   dibayar; setiap catatan pembayaran memiliki jurnal sendiri yang dapat dibuka
-   lewat **Jurnal Umum**.
+   dibayar dan KPI **Ringkasan** ikut berubah; setiap catatan pembayaran
+   memiliki jurnal sendiri yang dapat dibuka lewat **Jurnal Umum**.
 
 #### Membetulkan catatan pembayaran atau pencairan
 
@@ -291,9 +343,11 @@ dibatalkan, masukkan kembali pembayaran yang benar melalui **Bayar Angsuran**.
 
 #### Kartu utang / mutasi bulanan
 
-Bagian **Kartu Utang / Mutasi Bulanan** di menu **Pinjaman LPD** menampilkan
-mutasi pokok, bunga, denda, dan kas keluar setiap bulan. Pilih pinjaman, tahun,
-dan bulan (kosongkan bulan untuk satu tahun penuh; default tahun berjalan).
+**Kartu Utang / Mutasi Bulanan** ada di sub-tab **Laporan** (dari daftar bisa
+langsung lewat tombol **Kartu utang** atau tautan di halaman detail). Bagian ini
+menampilkan mutasi pokok, bunga, denda, dan kas keluar setiap bulan. Pilih
+pinjaman, tahun, dan bulan (kosongkan bulan untuk satu tahun penuh; default
+tahun berjalan).
 
 - **Saldo awal** periode dihitung dari `sisa pokok awal - pokok jurnal yang
   tanggalnya sebelum periode`. **Saldo akhir** bulan = saldo awal − pokok bulan
@@ -313,10 +367,11 @@ dan bulan (kosongkan bulan untuk satu tahun penuh; default tahun berjalan).
 
 #### Rekonsiliasi 2050 vs jadwal pinjaman
 
-Bagian **Rekonsiliasi 2050 vs Jadwal Pinjaman** di menu **Pinjaman LPD**
-menampilkan status setiap pinjaman: **Cocok** atau **Selisih**, beserta
-outstanding menurut jurnal **2050 HUTANG LAIN-LAIN**, outstanding menurut
-jadwal, dan nominal selisihnya.
+Klik **Periksa rekonsiliasi** di header halaman (tersedia di semua sub-tab)
+untuk membuka modal baca-saja. Modal menampilkan status setiap pinjaman:
+**Cocok** atau **Selisih**, beserta outstanding menurut jurnal **2050 HUTANG
+LAIN-LAIN**, outstanding menurut jadwal, dan nominal selisihnya. Rekonsiliasi
+tidak lagi dirender permanen di halaman dan hanya dimuat saat tombol diklik.
 
 - Untuk pinjaman **pencairan baru**, outstanding GL dihitung dari kredit 2050
   pada jurnal pencairan dikurangi debit 2050 pada jurnal pembayaran yang
@@ -331,7 +386,7 @@ jadwal, dan nominal selisihnya.
   per pinjaman ini.
 - Bila muncul **Selisih**, periksa jurnal pencairan, jurnal pembayaran (akun
   pokok dan link `pinjaman_bayar`), atau Saldo Awal 2050. Aplikasi
-  **tidak mengoreksi otomatis** dan tidak menyediakan tombol koreksi di bagian
+  **tidak mengoreksi otomatis** dan tidak menyediakan tombol koreksi di modal
   ini. Koreksi data lama dilakukan lewat jurnal koreksi/reversal oleh akuntan
   pendamping. Pinjaman yang bersih tidak menampilkan peringatan.
 

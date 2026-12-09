@@ -87,14 +87,14 @@ Laporan    : Kartu Utang / Mutasi + Jadwal vs Realisasi + cetak PDF
 
 | ID | Prioritas | Ringkasan | Usaha | Depends | Status |
 |----|-----------|-----------|-------|---------|--------|
-| UI-PJ01 | P1 | Ekstraksi `PinjamanTab.tsx` per seksi, tanpa ubah perilaku | M | — | ⬜ |
-| UI-PJ02 | P1 | Wizard modal "Catat Pinjaman Baru" | M–L | 01 | ⬜ |
-| UI-PJ03 | P1 | Modal "Bayar Angsuran" | M | 01 | ⬜ |
-| UI-PJ04 | P2 | Modal Rekonsiliasi + lazy load | S | 01 | ⬜ |
-| UI-PJ05 | P2 | Sub-tab `Daftar` / `Laporan` + komponen `SubTabs` | M | 01–04 | ⬜ |
-| UI-PJ06 | P1 | Sub-tab `Ringkasan` (default) + aksi cepat Bayar | M | 03, 05 | ⬜ |
-| UI-PJ07 | P2 | Detail drill-down + filter/pencarian daftar | M | 02, 03, 05 | ⬜ |
-| UI-PJ08 | P2 | Update panduan pengguna + regresi e2e akhir | S–M | 02–07 | ⬜ |
+| UI-PJ01 | P1 | Ekstraksi `PinjamanTab.tsx` per seksi, tanpa ubah perilaku | M | — | ✅ |
+| UI-PJ02 | P1 | Wizard modal "Catat Pinjaman Baru" | M–L | 01 | ✅ |
+| UI-PJ03 | P1 | Modal "Bayar Angsuran" | M | 01 | ✅ |
+| UI-PJ04 | P2 | Modal Rekonsiliasi + lazy load | S | 01 | ✅ |
+| UI-PJ05 | P2 | Sub-tab `Daftar` / `Laporan` + komponen `SubTabs` | M | 01–04 | ✅ |
+| UI-PJ06 | P1 | Sub-tab `Ringkasan` (default) + aksi cepat Bayar | M | 03, 05 | ✅ |
+| UI-PJ07 | P2 | Detail drill-down + filter/pencarian daftar | M | 02, 03, 05 | ✅ |
+| UI-PJ08 | P2 | Update panduan pengguna + regresi e2e akhir | S–M | 02–07 | ✅ |
 
 Status: ⬜ belum · 🔶 berjalan · ✅ selesai · ⛔ batal
 
@@ -408,3 +408,38 @@ Urutan eksekusi yang disarankan:
   node --test e2e/pinjaman.test.mjs
   node --test e2e/smoke.test.mjs
   ```
+
+---
+
+## Hasil regresi UI-PJ08 (2026-12)
+
+Regresi penuh dijalankan dari root repo pada branch `feat/pinjaman-ia` setelah
+panduan diperbarui dan e2e Ringkasan diperluas.
+
+| Perintah | Hasil |
+|---|---|
+| `npm run typecheck` | lolos (tanpa error) |
+| `npm test` | 104 file test, 1.471 test, semua lolos |
+| `npm run build` | lolos (main + preload + renderer) |
+| `node --test e2e/pinjaman.test.mjs` | 4 test, 4 lolos |
+| `node --test e2e/smoke.test.mjs` | 1 test, 1 lolos |
+
+Cakupan e2e Pinjaman LPD setelah UI-PJ08:
+
+1. Pembayaran sebagian → **Lanjut Bayar** → pelunasan, pembatalan kuitansi dan
+   pencairan, lalu **← Daftar Pinjaman** dengan filter/pencarian tetap.
+2. Pencairan baru lewat wizard tiga langkah (**Data pinjaman** → **Jadwal
+   angsuran** → **Periksa & simpan**), termasuk guard buang isian dan
+   pemeriksaan jurnal pencairan.
+3. Perpindahan sub-tab **Ringkasan/Daftar/Laporan**, navigasi keyboard, tombol
+   **Kartu utang**, dan tautan dari detail ke tab Laporan.
+4. **Ringkasan → Bayar → modal → simpan**: modal terisi otomatis, simpan
+   menutup modal, `InfoBox` pembayaran muncul, outstanding berubah menjadi 0,
+   dan angsuran hilang dari **Perlu dibayar**. Cakupan lama “buka lalu tutup
+   tanpa perubahan” tetap dipertahankan sebelum simpan.
+
+Catatan penyimpangan: tidak ada perubahan aturan akuntansi, skema, IPC, atau
+angka. Satu-satunya penyimpangan yang disengaja adalah e2e Ringkasan yang
+sebelumnya hanya membuka/menutup modal kini juga menyimpan pembayaran untuk
+memverifikasi outstanding dan `InfoBox`; cakupan lama tidak dihapus. Rujukan
+baris di bagian **Area** tiket ini tetap historis dan tidak diperbarui.
