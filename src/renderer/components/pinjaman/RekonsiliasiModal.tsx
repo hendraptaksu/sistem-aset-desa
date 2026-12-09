@@ -2,37 +2,50 @@ import type { HasilRekonsiliasiPinjaman } from '../../../core/pinjamanRekonsilia
 import type { Pinjaman } from '../../../core/types.js';
 import { rekonsiliasiPinjamanToHtml } from '../../../features/export/workbooks.js';
 import { formatRp } from '../../../utils/format.js';
-import { Badge, Card, ErrorBox } from '../ui.js';
+import { Badge, Button, ErrorBox, Modal } from '../ui.js';
 import { AksiCetakLaporan } from './AksiCetakLaporan.js';
 
-export type RekonsiliasiPinjamanProps = {
+export type RekonsiliasiModalProps = {
   list: Pinjaman[];
   rekonsiliasi: HasilRekonsiliasiPinjaman[];
   rekonsiliasiBusy: boolean;
   rekonsiliasiErr: string | null;
   memuatDaftar: boolean;
   jumlahSelisihRekonsiliasi: number;
+  onTutup: () => void;
 };
 
-export function RekonsiliasiPinjaman({
+/**
+ * UI-PJ04 — modal baca-saja "Rekonsiliasi Pinjaman".
+ *
+ * Isi, angka, status, dan aksi cetak sama dengan kartu rekonsiliasi lama;
+ * satu-satunya perubahan adalah wadahnya: modal dibuka lewat tombol "Periksa
+ * rekonsiliasi" dan datanya dimuat saat dibuka, bukan saat halaman dipasang.
+ * Tidak ada tombol koreksi — aplikasi tidak mengoreksi selisih otomatis.
+ */
+export function RekonsiliasiModal({
   list,
   rekonsiliasi,
   rekonsiliasiBusy,
   rekonsiliasiErr,
   memuatDaftar,
   jumlahSelisihRekonsiliasi,
-}: RekonsiliasiPinjamanProps) {
+  onTutup,
+}: RekonsiliasiModalProps) {
+  const adaHasil = rekonsiliasi.length > 0;
   return (
-    <Card>
-      <div className="mb-3 flex flex-wrap items-start justify-between gap-2">
-        <div>
-          <h2 className="text-lg font-bold">Rekonsiliasi Pinjaman</h2>
-          <p className="mt-1 max-w-3xl text-sm text-stone-600">
-            Membandingkan sisa pokok menurut jurnal Utang Lain-lain (2050) dengan
-            sisa pokok awal dikurangi pokok yang sudah dibayar. Hanya jurnal yang
-            tertaut ke pinjaman ini yang dihitung.
-          </p>
-        </div>
+    <Modal
+      judul="Rekonsiliasi Pinjaman"
+      deskripsi="Membandingkan sisa pokok menurut jurnal Utang Lain-lain (2050) dengan sisa pokok awal dikurangi pokok yang sudah dibayar. Hanya jurnal yang tertaut ke pinjaman ini yang dihitung."
+      maxWidth="56rem"
+      sibuk={rekonsiliasiBusy}
+      onTutup={onTutup}
+    >
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <p className="text-sm text-stone-600">
+          Pemeriksaan ini baca-saja: angka dan status di bawah tidak mengubah
+          jurnal, jadwal, atau data pinjaman.
+        </p>
         {/* UI-A26: saat masih memeriksa/memuat, tone netral — bukan hijau/
             amber dari hasil lama yang belum final. */}
         <Badge
@@ -82,7 +95,7 @@ export function RekonsiliasiPinjaman({
         />
       </div>
 
-      {!rekonsiliasiBusy && rekonsiliasi.length > 0 && (
+      {!rekonsiliasiBusy && adaHasil && (
         <div className="mt-3 overflow-x-auto">
           <table className="w-full text-left text-[15px]">
             {/* UI-A21: caption sr-only tanpa mengubah tampilan. */}
@@ -162,6 +175,12 @@ export function RekonsiliasiPinjaman({
           </p>
         </div>
       )}
-    </Card>
+
+      <div className="mt-4 flex justify-end">
+        <Button variant="ghost" disabled={rekonsiliasiBusy} onClick={onTutup}>
+          Tutup
+        </Button>
+      </div>
+    </Modal>
   );
 }

@@ -239,6 +239,28 @@ export function batasPeriodeMutasi(
 }
 
 /**
+ * UI-PJ04: keputusan memuat ulang rekonsiliasi saat modal dibuka.
+ *
+ * Modal rekonsiliasi tidak boleh memuat data saat halaman dipasang; muat hanya
+ * ketika operator membuka modal. Hasil yang sudah pernah dimuat dipakai lagi
+ * sebagai cache selama daftar pinjaman belum berubah. Hasil kosong tetap
+ * dianggap cache yang sah agar membuka modal berulang tidak memicu panggilan
+ * IPC tanpa perubahan data.
+ */
+export function perluMuatRekonsiliasi(opsi: {
+  /** Tombol "Periksa rekonsiliasi" ditekan dan modal akan tampil. */
+  buka: boolean;
+  /** Daftar pinjaman berbeda dari daftar yang dipakai saat hasil dimuat. */
+  daftarBerubah: boolean;
+  /** Hasil sudah pernah dimuat (termasuk hasil kosong). */
+  sudahAdaHasil: boolean;
+}): boolean {
+  if (!opsi.buka) return false;
+  if (opsi.daftarBerubah) return true;
+  return !opsi.sudahAdaHasil;
+}
+
+/**
  * Nama file aman dari nama kreditur: huruf kecil, tanpa karakter khusus,
  * maksimal 60 karakter. Kosong → `pinjaman`.
  */

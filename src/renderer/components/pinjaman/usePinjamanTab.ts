@@ -31,6 +31,7 @@ import {
   jadwalBerisiData,
   kunciTargetPembatalan,
   PESAN_TENOR_MELAMPAUI_BATAS,
+  perluMuatRekonsiliasi,
   pinjamanDibatalkan,
   sisaAngsuran,
   TENOR_AMBATANG_KONFIRMASI,
@@ -147,10 +148,17 @@ export function usePinjamanTab() {
   const [mutasiBusy, setMutasiBusy] = useState(false);
   const [mutasiErr, setMutasiErr] = useState<string | null>(null);
   const [mutasiBuka, setMutasiBuka] = useState<Record<string, boolean>>({});
-  // DB-16f — rekonsiliasi 2050 vs jadwal (baca-saja).
+  // DB-16f — rekonsiliasi 2050 vs jadwal (baca-saja). UI-PJ04: data hanya
+  // dimuat saat modal "Periksa rekonsiliasi" dibuka, bukan saat halaman
+  // dipasang. `daftarRekonsiliasiRef` mencatat daftar yang dipakai saat hasil
+  // dimuat sehingga cache otomatis batal setelah `refresh()`.
+  const [rekonsiliasiBuka, setRekonsiliasiBuka] = useState(false);
   const [rekonsiliasi, setRekonsiliasi] = useState<HasilRekonsiliasiPinjaman[]>([]);
+  const [rekonsiliasiSudahDimuat, setRekonsiliasiSudahDimuat] = useState(false);
   const [rekonsiliasiBusy, setRekonsiliasiBusy] = useState(false);
   const [rekonsiliasiErr, setRekonsiliasiErr] = useState<string | null>(null);
+  const daftarRekonsiliasiRef = useRef<Pinjaman[] | null>(null);
+  const rekonsiliasiBusyRef = useRef(false);
   const { setDirty } = useTabGuard();
 
   const kasList = useMemo(
@@ -204,6 +212,10 @@ export function usePinjamanTab() {
   });
   const batasMutasi = batasPeriodeMutasi(mutasiTahun, mutasiBulan);
   const jumlahSelisihRekonsiliasi = rekonsiliasi.filter((r) => !r.cocok).length;
+  // Cache rekonsiliasi hanya sah bila daftar pinjaman belum berubah sejak
+  // hasil dimuat. Badge di header tidak boleh menampilkan angka basi.
+  const rekonsiliasiCacheValid =
+    rekonsiliasiSudahDimuat && daftarRekonsiliasiRef.current === list;
   // UI-A14: baris daftar hanya dirender setelah muat sukses dan tidak gagal.
   const daftarSiap = !memuatDaftar && !errDaftar;
   // UI-A23: flag sibuk gabungan untuk aksi daftar (buka jadwal, kartu utang);
@@ -313,36 +325,6 @@ export function usePinjamanTab() {
     };
   }, [mutasiPinjamanId, mutasiTahun, mutasiBulan, list]);
 
-  useEffect(() => {
-    let aktif = true;
-    if (list.length === 0) {
-      setRekonsiliasi([]);
-      setRekonsiliasiBusy(false);
-      setRekonsiliasiErr(null);
-      return () => {
-        aktif = false;
-      };
-    }
-    setRekonsiliasiBusy(true);
-    setRekonsiliasiErr(null);
-    void (async () => {
-      try {
-        const hasil = await api.pinjamanRekonsiliasiSemua();
-        if (aktif) setRekonsiliasi(hasil);
-      } catch (e) {
-        if (aktif) {
-          setRekonsiliasi([]);
-          setRekonsiliasiErr(pesanError(e, PESAN_MUAT_GAGAL));
-        }
-      } finally {
-        if (aktif) setRekonsiliasiBusy(false);
-      }
-    })();
-    return () => {
-      aktif = false;
-    };
-  }, [list]);
-
   // UI-A24: nilai dirty sudah disinkronkan derivasi di atas; yang tersisa
   // hanyalah membersihkan status saat tab di-unmount agar tidak bocor ke tab
   // lain (pola yang sama dengan PanjarTab dan TransaksiForm).
@@ -361,6 +343,48 @@ export function usePinjamanTab() {
     } finally {
       setMemuatDaftar(false);
     }
+  }
+
+  /** UI-PJ04: tombol "Periksa rekonsiliasi" — satu-satunya pemicu muat data. */
+  function bukaRekonsiliasi(): void {
+    setRekonsiliasiBuka(true);
+    if (rekonsiliasiBusyRef.current) return;
+    const perlu = perluMuatRekonsiliasi({
+      buka: true,
+      daftarBerubah: daftarRekonsiliasiRef.current !== list,
+      sudahAdaHasil: rekonsiliasiSudahDimuat,
+    });
+    if (perlu) void muatRekonsiliasi();
+  }
+
+  async function muatRekonsiliasi(): Promise<void> {
+    if (rekonsiliasiBusyRef.current) return;
+    rekonsiliasiBusyRef.current = true;
+    // Simpan daftar saat permintaan dimulai: bila daftar berubah sebelum
+    // hasil tiba, cache tidak boleh dianggap sah untuk daftar baru.
+    const daftarSaatMuat = list;
+    setRekonsiliasiBusy(true);
+    setRekonsiliasiErr(null);
+    try {
+      const hasil = await api.pinjamanRekonsiliasiSemua();
+      setRekonsiliasi(hasil);
+      setRekonsiliasiSudahDimuat(true);
+      daftarRekonsiliasiRef.current = daftarSaatMuat;
+    } catch (e) {
+      setRekonsiliasi([]);
+      setRekonsiliasiSudahDimuat(false);
+      daftarRekonsiliasiRef.current = null;
+      setRekonsiliasiErr(pesanError(e, PESAN_MUAT_GAGAL));
+    } finally {
+      rekonsiliasiBusyRef.current = false;
+      setRekonsiliasiBusy(false);
+    }
+  }
+
+  /** UI-PJ04: tutup modal tanpa menghapus hasil agar bisa dibuka lagi. */
+  function tutupRekonsiliasi(): void {
+    if (rekonsiliasiBusy) return;
+    setRekonsiliasiBuka(false);
   }
 
   async function muatDetail(id: string): Promise<void> {
@@ -1203,6 +1227,8 @@ export function usePinjamanTab() {
     rekonsiliasi,
     rekonsiliasiBusy,
     rekonsiliasiErr,
+    rekonsiliasiBuka,
+    rekonsiliasiCacheValid,
     kasList,
     bungaList,
     labelAkun,
@@ -1258,6 +1284,8 @@ export function usePinjamanTab() {
     simpanHapusBerjalan,
     toggleMutasiBulan,
     pilihKartuHutang,
+    bukaRekonsiliasi,
+    tutupRekonsiliasi,
     tandaiBayarTersentuh,
     batalPeringatan,
     batalKonfirmasiJadwalOtomatis,

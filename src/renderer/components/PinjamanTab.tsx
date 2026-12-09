@@ -1,13 +1,14 @@
 import { SaldoAwalGuard } from './SaldoAwalGuard.js';
 import {
   ALASAN_SIBUK,
+  Badge,
   Button,
   InfoBox,
   KonfirmasiModal,
   PeringatanModal,
 } from './ui.js';
 import { DaftarPinjaman } from './pinjaman/DaftarPinjaman.js';
-import { RekonsiliasiPinjaman } from './pinjaman/RekonsiliasiPinjaman.js';
+import { RekonsiliasiModal } from './pinjaman/RekonsiliasiModal.js';
 import { KartuUtangPinjaman } from './pinjaman/KartuUtangPinjaman.js';
 import { ModalPembatalan } from './pinjaman/ModalPembatalan.js';
 import { ModalHapusBerjalan } from './pinjaman/ModalHapusBerjalan.js';
@@ -32,13 +33,32 @@ export function PinjamanTab() {
             memakai Saldo Awal 2050.
           </p>
         </div>
-        <Button
-          disabled={p.busy}
-          title={p.busy ? ALASAN_SIBUK : undefined}
-          onClick={p.bukaWizard}
-        >
-          Catat Pinjaman Baru
-        </Button>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            variant="ghost"
+            disabled={p.busy}
+            title={p.busy ? ALASAN_SIBUK : undefined}
+            onClick={p.bukaRekonsiliasi}
+          >
+            <span className="inline-flex items-center gap-2">
+              Periksa rekonsiliasi
+              {/* UI-PJ04: badge hanya dari cache yang masih sah; angka lama
+                  tidak ditampilkan setelah daftar pinjaman berubah. */}
+              {p.rekonsiliasiCacheValid && p.jumlahSelisihRekonsiliasi > 0 && (
+                <Badge tone="amber">
+                  {p.jumlahSelisihRekonsiliasi} selisih
+                </Badge>
+              )}
+            </span>
+          </Button>
+          <Button
+            disabled={p.busy}
+            title={p.busy ? ALASAN_SIBUK : undefined}
+            onClick={p.bukaWizard}
+          >
+            Catat Pinjaman Baru
+          </Button>
+        </div>
       </header>
 
       {p.info && (
@@ -92,14 +112,17 @@ export function PinjamanTab() {
         onCatatBaru={p.bukaWizard}
       />
 
-      <RekonsiliasiPinjaman
-        list={p.list}
-        rekonsiliasi={p.rekonsiliasi}
-        rekonsiliasiBusy={p.rekonsiliasiBusy}
-        rekonsiliasiErr={p.rekonsiliasiErr}
-        memuatDaftar={p.memuatDaftar}
-        jumlahSelisihRekonsiliasi={p.jumlahSelisihRekonsiliasi}
-      />
+      {p.rekonsiliasiBuka && (
+        <RekonsiliasiModal
+          list={p.list}
+          rekonsiliasi={p.rekonsiliasi}
+          rekonsiliasiBusy={p.rekonsiliasiBusy}
+          rekonsiliasiErr={p.rekonsiliasiErr}
+          memuatDaftar={p.memuatDaftar}
+          jumlahSelisihRekonsiliasi={p.jumlahSelisihRekonsiliasi}
+          onTutup={p.tutupRekonsiliasi}
+        />
+      )}
 
       <KartuUtangPinjaman
         list={p.list}
