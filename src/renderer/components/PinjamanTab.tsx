@@ -11,12 +11,20 @@ import {
 } from '../../core/pinjamanAngsuran.js';
 import type { MutasiPinjamanHasil } from '../../core/pinjamanMutasi.js';
 import type { HasilRekonsiliasiPinjaman } from '../../core/pinjamanRekonsiliasi.js';
+import {
+  KOP_DEFAULT,
+  pinjamanMutasiToHtml,
+  rekonsiliasiPinjamanToHtml,
+  wrapPrintDocument,
+} from '../../features/export/workbooks.js';
+import { kopDariPengaturan, type KopOrganisasi } from '../../core/pengaturan.js';
 import { formatRp, formatTanggal } from '../../utils/format.js';
 import { tanggalLokal, tahunLokal } from '../../utils/tanggal.js';
 import {
   api,
   isPerluAlasan,
   isPerluKonfirmasi,
+  strToB64,
   type ModePinjamanApi,
 } from '../lib/api.js';
 import {
@@ -44,6 +52,7 @@ import {
   TextInput,
 } from './ui.js';
 import { PESAN_MUAT_GAGAL, pesanError } from '../../utils/pesanError.js';
+import { PratinjauHtmlModal } from './PratinjauHtmlModal.js';
 
 type BarisJadwal = BarisJadwalAngsuran;
 
@@ -287,6 +296,143 @@ function batasPeriodeMutasi(
     mulai: `${kunci}-01`,
     sampai: `${kunci}-${String(akhir).padStart(2, '0')}`,
   };
+}
+
+/**
+ * Nama file aman dari nama kreditur: huruf kecil, tanpa karakter khusus,
+ * maksimal 60 karakter. Kosong → `pinjaman`.
+ */
+function slugNamaFile(teks: string): string {
+  const slug = teks
+    .toLowerCase()
+    .normalize('NFKD')
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 60)
+    .replace(/-+$/g, '');
+  return slug || 'pinjaman';
+}
+
+/**
+ * T-PJ02: aksi Pratinjau Cetak + Simpan PDF untuk laporan pinjaman.
+ * Body dibangun builder HTML murni di `workbooks.ts`; kop diambil dari
+ * pengaturan saat aksi dijalankan (fallback `KOP_DEFAULT`). Pratinjau memakai
+ * `PratinjauHtmlModal`; PDF disimpan lewat IPC `file:save-pdf`.
+ */
+function AksiCetakLaporan({
+  judul,
+  namaDasar,
+  nonaktif,
+  alasanNonaktif,
+  buatBody,
+}: {
+  judul: string;
+  namaDasar: string;
+  nonaktif: boolean;
+  alasanNonaktif?: string;
+  buatBody: (kop: KopOrganisasi) => string;
+}) {
+  const [sibuk, setSibuk] = useState<'pratinjau' | 'pdf' | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const [info, setInfo] = useState<string | null>(null);
+  const [pratinjau, setPratinjau] = useState<string | null>(null);
+  const busyRef = useRef(false);
+  const nonaktifSemua = nonaktif || sibuk !== null;
+
+  async function kopSaatIni(): Promise<KopOrganisasi> {
+    try {
+      return kopDariPengaturan(await api.pengaturanGet());
+    } catch {
+      return KOP_DEFAULT;
+    }
+  }
+
+  async function bukaPratinjau(): Promise<void> {
+    if (nonaktifSemua || busyRef.current) return;
+    busyRef.current = true;
+    setErr(null);
+    setInfo(null);
+    setSibuk('pratinjau');
+    try {
+      const kop = await kopSaatIni();
+      setPratinjau(buatBody(kop));
+    } catch (e) {
+      setErr(
+        pesanError(
+          e,
+          'Gagal membuat pratinjau cetak. Coba lagi; bila tetap gagal, hubungi pendamping.',
+        ),
+      );
+    } finally {
+      busyRef.current = false;
+      setSibuk(null);
+    }
+  }
+
+  async function simpanPdf(): Promise<void> {
+    if (nonaktifSemua || busyRef.current) return;
+    busyRef.current = true;
+    setErr(null);
+    setInfo(null);
+    setSibuk('pdf');
+    try {
+      const kop = await kopSaatIni();
+      const html = wrapPrintDocument(judul, buatBody(kop), { autoPrint: false });
+      const hasil = await api.savePdf({
+        htmlB64: strToB64(html),
+        defaultName: `${namaDasar}.pdf`,
+      });
+      setInfo(
+        hasil.saved ? `Tersimpan: ${hasil.path}` : 'Penyimpanan dibatalkan.',
+      );
+    } catch (e) {
+      setErr(
+        pesanError(
+          e,
+          'Gagal menyiapkan dokumen PDF. Coba lagi; bila tetap gagal, hubungi pendamping.',
+        ),
+      );
+    } finally {
+      busyRef.current = false;
+      setSibuk(null);
+    }
+  }
+
+  return (
+    <div className="space-y-2">
+      <div className="flex flex-wrap items-center gap-2">
+        <Button
+          variant="ghost"
+          disabled={nonaktifSemua}
+          title={nonaktifSemua ? alasanNonaktif : undefined}
+          onClick={() => void bukaPratinjau()}
+        >
+          {sibuk === 'pratinjau' ? 'Menyiapkan pratinjau…' : 'Pratinjau Cetak'}
+        </Button>
+        <Button
+          variant="ghost"
+          disabled={nonaktifSemua}
+          title={nonaktifSemua ? alasanNonaktif : undefined}
+          onClick={() => void simpanPdf()}
+        >
+          {sibuk === 'pdf' ? 'Menyiapkan PDF…' : 'Simpan PDF'}
+        </Button>
+      </div>
+      {info && (
+        <InfoBox className="text-sm">
+          <span className="break-all">{info}</span>
+        </InfoBox>
+      )}
+      <ErrorBox msg={err} />
+      {pratinjau !== null && (
+        <PratinjauHtmlModal
+          judul={judul}
+          body={pratinjau}
+          onClose={() => setPratinjau(null)}
+        />
+      )}
+    </div>
+  );
 }
 
 export function PinjamanTab() {
@@ -2233,6 +2379,23 @@ export function PinjamanTab() {
         )}
         <ErrorBox msg={rekonsiliasiErr} />
 
+        {/* T-PJ02: cetak/simpan PDF hasil rekonsiliasi (baca-saja). */}
+        <div className="mt-3">
+          <AksiCetakLaporan
+            judul="REKONSILIASI PINJAMAN"
+            namaDasar="rekonsiliasi-pinjaman"
+            nonaktif={
+              rekonsiliasiBusy || memuatDaftar || rekonsiliasi.length === 0
+            }
+            alasanNonaktif={
+              rekonsiliasiBusy || memuatDaftar
+                ? 'Rekonsiliasi masih dimuat.'
+                : 'Belum ada pinjaman LPD untuk direkonsiliasi.'
+            }
+            buatBody={(kop) => rekonsiliasiPinjamanToHtml(rekonsiliasi, kop)}
+          />
+        </div>
+
         {!rekonsiliasiBusy && rekonsiliasi.length > 0 && (
           <div className="mt-3 overflow-x-auto">
             <table className="w-full text-left text-[15px]">
@@ -2379,6 +2542,30 @@ export function PinjamanTab() {
           )}
           {mutasiBusy && <p className="mt-2 text-sm text-stone-500">Menghitung mutasi…</p>}
           <ErrorBox msg={mutasiErr} />
+
+          {/* T-PJ02: cetak/simpan PDF kartu utang periode terpilih. */}
+          <div className="mt-3">
+            <AksiCetakLaporan
+              judul={
+                mutasi
+                  ? `KARTU UTANG — ${mutasi.pinjaman.kreditur}`
+                  : 'KARTU UTANG'
+              }
+              namaDasar={`kartu-utang-${slugNamaFile(
+                mutasi?.pinjaman.kreditur ?? '',
+              )}`}
+              nonaktif={mutasiBusy || !mutasi}
+              alasanNonaktif={
+                mutasiBusy
+                  ? 'Kartu utang masih dihitung.'
+                  : 'Kartu utang belum tersedia untuk periode ini.'
+              }
+              buatBody={(kop) =>
+                mutasi ? pinjamanMutasiToHtml(mutasi, kop) : ''
+              }
+            />
+          </div>
+
           {/* UI-A26: empty state kartu utang — saat tidak ada pinjaman atau
               tidak ada mutasi pada periode terpilih, kartu tidak lagi kosong
               tanpa penjelasan. */}

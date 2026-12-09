@@ -15,6 +15,8 @@ import type {
   NeracaSaldoModeHasil,
 } from '../../core/reports.js';
 import type { Panjar, PanjarItem } from '../../core/types.js';
+import type { MutasiPinjamanHasil } from '../../core/pinjamanMutasi.js';
+import type { HasilRekonsiliasiPinjaman } from '../../core/pinjamanRekonsiliasi.js';
 import type { PembantuHasil } from '../reports/types.js';
 
 // ---- Kop organisasi (wajib di SEMUA hasil export) ----
@@ -1276,6 +1278,217 @@ export function panjarToHtml(
 </table>
 <h2 style="margin:16px 0 4px">RINCIAN PERTANGGUNGJAWABAN</h2>
 ${rincian || '<p>Belum ada panjar.</p>'}`;
+}
+
+// ---- Pinjaman LPD: kartu utang + rekonsiliasi (T-PJ02) ----
+
+const NAMA_BULAN_SINGKAT = [
+  'Jan',
+  'Feb',
+  'Mar',
+  'Apr',
+  'Mei',
+  'Jun',
+  'Jul',
+  'Agu',
+  'Sep',
+  'Okt',
+  'Nov',
+  'Des',
+] as const;
+
+/** `2026-03` → `Mar 2026`; input lain dikembalikan apa adanya. */
+function labelBulanMutasi(bulan: string): string {
+  const m = /^(\d{4})-(\d{2})$/.exec(bulan);
+  if (!m) return bulan;
+  const nama = NAMA_BULAN_SINGKAT[Number(m[2]) - 1];
+  return nama ? `${nama} ${m[1]}` : bulan;
+}
+
+/** Label status angsuran untuk cetak; sama dengan label di layar. */
+function labelStatusJadwal(status: 'BELUM' | 'SEBAGIAN' | 'LUNAS'): string {
+  if (status === 'LUNAS') return 'Lunas';
+  if (status === 'SEBAGIAN') return 'Dibayar sebagian';
+  return 'Belum dibayar';
+}
+
+/**
+ * Kartu hutang / mutasi bulanan pinjaman → HTML print/PDF (DB-16e).
+ *
+ * Angka diambil apa adanya dari `MutasiPinjamanHasil` (hasil `hitungMutasiPinjaman`)
+ * agar dokumen cetak tidak menghitung ulang dengan rumus berbeda dari layar.
+ * Total di baris kaki tabel hanya penjumlahan field yang sudah ditampilkan.
+ */
+export function pinjamanMutasiToHtml(
+  mutasi: MutasiPinjamanHasil,
+  kop?: KopOrganisasi,
+): string {
+  const p = mutasi.pinjaman;
+
+  const identitas = `<table border="1" cellpadding="6" cellspacing="0" width="100%">
+<tbody>
+<tr><th style="text-align:left;width:26%">Kreditur</th><td>${esc(p.kreditur)}</td><th style="text-align:left;width:24%">ID pinjaman</th><td>${esc(p.id)}</td></tr>
+<tr><th style="text-align:left">Akun bunga</th><td>${esc(p.akun_bunga)}</td><th style="text-align:left">Tanggal mulai</th><td>${formatTanggal(p.tanggal_mulai)}</td></tr>
+<tr><th style="text-align:left">Sisa pokok awal</th><td style="text-align:right">${formatRp(p.sisa_pokok_awal)}</td><th style="text-align:left">Sisa pokok seluruh riwayat</th><td style="text-align:right">${formatRp(mutasi.outstanding)}</td></tr>
+</tbody></table>`;
+
+  const ringkasan: [string, number][] = [
+    ['Saldo awal periode', mutasi.saldo_awal_periode],
+    ['Pokok dibayar', mutasi.total_pokok],
+    ['Bunga dibayar', mutasi.total_bunga],
+    ['Denda dibayar', mutasi.total_denda],
+    ['Total kas keluar', mutasi.total_kas_keluar],
+    ['Saldo akhir periode', mutasi.saldo_akhir_periode],
+  ];
+  const ringkasanHtml = `<table border="1" cellpadding="6" cellspacing="0" width="100%">
+<thead><tr>${ringkasan.map(([label]) => `<th>${esc(label)}</th>`).join('')}</tr></thead>
+<tbody><tr>${ringkasan.map(([, nilai]) => `<td style="text-align:right">${formatRp(nilai)}</td>`).join('')}</tr></tbody>
+</table>`;
+
+  const barisBulanan = mutasi.bulanan
+    .map(
+      (b) =>
+        `<tr><td>${esc(labelBulanMutasi(b.bulan))}</td>` +
+        `<td style="text-align:right">${formatRp(b.saldo_awal)}</td>` +
+        `<td style="text-align:right">${formatRp(b.pokok)}</td>` +
+        `<td style="text-align:right">${formatRp(b.bunga)}</td>` +
+        `<td style="text-align:right">${formatRp(b.denda)}</td>` +
+        `<td style="text-align:right">${formatRp(b.kas_keluar)}</td>` +
+        `<td style="text-align:right">${formatRp(b.saldo_akhir)}</td>` +
+        `<td style="text-align:right">${b.jurnal_ids.length}</td></tr>`,
+    )
+    .join('');
+  const tabelBulanan = `<table border="1" cellpadding="6" cellspacing="0" width="100%">
+<thead><tr><th>Bulan</th><th>Saldo awal</th><th>Pokok</th><th>Bunga</th><th>Denda</th><th>Kas keluar</th><th>Saldo akhir</th><th>Jurnal</th></tr></thead>
+<tbody>${barisBulanan}</tbody>
+</table>`;
+
+  const rincian = mutasi.bulanan
+    .filter((b) => b.pembayaran.length > 0)
+    .map((b) => {
+      const rows = b.pembayaran
+        .map(
+          (r) =>
+            `<tr><td>${esc(r.no_bukti || '(tanpa no. bukti)')}</td>` +
+            `<td>${formatTanggal(r.tanggal)}</td>` +
+            `<td>${esc(r.keterangan || r.catatan || '—')}</td>` +
+            `<td style="text-align:right">${formatRp(r.pokok)}</td>` +
+            `<td style="text-align:right">${formatRp(r.bunga)}</td>` +
+            `<td style="text-align:right">${formatRp(r.denda)}</td>` +
+            `<td style="text-align:right">${formatRp(r.kas_keluar)}</td></tr>`,
+        )
+        .join('');
+      return `<h3 style="margin:12px 0 4px">${esc(labelBulanMutasi(b.bulan))}</h3>
+<table border="1" cellpadding="6" cellspacing="0" width="100%">
+<thead><tr><th>No. Bukti</th><th>Tanggal Jurnal</th><th>Keterangan</th><th>Pokok</th><th>Bunga</th><th>Denda</th><th>Kas Keluar</th></tr></thead>
+<tbody>${rows}</tbody>
+</table>`;
+    })
+    .join('');
+  const bagianRincian =
+    rincian || '<p>Belum ada pembayaran pada periode ini.</p>';
+
+  const totalJadwalPokok = mutasi.jadwal.reduce((s, a) => s + a.pokok_jadwal, 0);
+  const totalJadwalBunga = mutasi.jadwal.reduce((s, a) => s + a.bunga_jadwal, 0);
+  const totalRealisasiPokok = mutasi.jadwal.reduce((s, a) => s + a.pokok_realisasi, 0);
+  const totalRealisasiBunga = mutasi.jadwal.reduce((s, a) => s + a.bunga_realisasi, 0);
+  const totalSelisihPokok = mutasi.jadwal.reduce((s, a) => s + a.selisih_pokok, 0);
+  const totalSelisihBunga = mutasi.jadwal.reduce((s, a) => s + a.selisih_bunga, 0);
+
+  const barisJadwal = mutasi.jadwal
+    .map(
+      (a) =>
+        `<tr><td>${a.ke}</td>` +
+        `<td>${formatTanggal(a.jatuh_tempo)}</td>` +
+        `<td>${esc(labelStatusJadwal(a.status))}</td>` +
+        `<td style="text-align:right">${formatRp(a.pokok_jadwal)}</td>` +
+        `<td style="text-align:right">${formatRp(a.bunga_jadwal)}</td>` +
+        `<td style="text-align:right">${formatRp(a.pokok_realisasi)}</td>` +
+        `<td style="text-align:right">${formatRp(a.bunga_realisasi)}</td>` +
+        `<td style="text-align:right">${formatRp(a.selisih_pokok)}</td>` +
+        `<td style="text-align:right">${formatRp(a.selisih_bunga)}</td>` +
+        `<td>${esc(a.no_bukti || '—')}</td></tr>`,
+    )
+    .join('');
+  const kakiJadwal =
+    mutasi.jadwal.length === 0
+      ? '<tr><td colspan="10">Tidak ada jadwal angsuran pada periode ini.</td></tr>'
+      : `<tr><th colspan="3">TOTAL</th>` +
+        `<th style="text-align:right">${formatRp(totalJadwalPokok)}</th>` +
+        `<th style="text-align:right">${formatRp(totalJadwalBunga)}</th>` +
+        `<th style="text-align:right">${formatRp(totalRealisasiPokok)}</th>` +
+        `<th style="text-align:right">${formatRp(totalRealisasiBunga)}</th>` +
+        `<th style="text-align:right">${formatRp(totalSelisihPokok)}</th>` +
+        `<th style="text-align:right">${formatRp(totalSelisihBunga)}</th>` +
+        `<th></th></tr>`;
+  const tabelJadwal = `<table border="1" cellpadding="6" cellspacing="0" width="100%">
+<thead><tr><th>Ke</th><th>Jatuh Tempo</th><th>Status</th><th>Pokok Jadwal</th><th>Bunga Jadwal</th><th>Pokok Realisasi</th><th>Bunga Realisasi</th><th>Selisih Pokok</th><th>Selisih Bunga</th><th>No. Bukti</th></tr></thead>
+<tbody>${barisJadwal}</tbody>
+<tfoot>${kakiJadwal}</tfoot>
+</table>`;
+
+  return `${kopHtml(
+    `KARTU UTANG — ${p.kreditur}`,
+    kopPeriodeEfektif(mutasi.periode.mulai, mutasi.periode.sampai),
+    kop,
+  )}
+${identitas}
+<h3 style="margin:14px 0 4px">Ringkasan Periode</h3>
+${ringkasanHtml}
+<h3 style="margin:14px 0 4px">Mutasi Bulanan</h3>
+${tabelBulanan}
+<h3 style="margin:14px 0 4px">Rincian Bukti Jurnal</h3>
+${bagianRincian}
+<h3 style="margin:14px 0 4px">Jadwal vs Realisasi</h3>
+<p style="margin:0 0 5px">Jadwal adalah rencana perjanjian; realisasi dibaca dari jurnal yang ditautkan ke angsuran. Selisih negatif berarti kurang bayar. Jadwal tidak diubah oleh realisasi.</p>
+${tabelJadwal}`;
+}
+
+/**
+ * Rekonsiliasi outstanding 2050 vs sisa jadwal → HTML print/PDF (DB-16f).
+ * Baca-saja: tidak menyarankan/melakukan koreksi otomatis.
+ */
+export function rekonsiliasiPinjamanToHtml(
+  daftar: readonly HasilRekonsiliasiPinjaman[],
+  kop?: KopOrganisasi,
+): string {
+  const rows = daftar
+    .map(
+      (r) =>
+        `<tr><td>${esc(r.pinjaman_id)}</td>` +
+        `<td style="text-align:right">${formatRp(r.jadwal)}</td>` +
+        `<td style="text-align:right">${formatRp(r.gl)}</td>` +
+        `<td style="text-align:right${r.cocok ? '' : ';font-weight:bold'}">${formatRp(r.selisih)}</td>` +
+        `<td>${r.cocok ? 'Cocok' : 'Selisih'}</td>` +
+        `<td>${esc(r.pesan)}</td></tr>`,
+    )
+    .join('');
+  const totalJadwal = daftar.reduce((s, r) => s + r.jadwal, 0);
+  const totalGl = daftar.reduce((s, r) => s + r.gl, 0);
+  const totalSelisih = daftar.reduce((s, r) => s + r.selisih, 0);
+  const jumlahSelisih = daftar.filter((r) => !r.cocok).length;
+  const statusTotal =
+    daftar.length === 0
+      ? 'Belum ada data'
+      : jumlahSelisih > 0
+        ? `${jumlahSelisih} selisih`
+        : 'Semua cocok';
+  const tabel =
+    daftar.length === 0
+      ? '<p>Belum ada pinjaman LPD untuk direkonsiliasi.</p>'
+      : `<table border="1" cellpadding="6" cellspacing="0" width="100%">
+<thead><tr><th>Pinjaman</th><th>Sisa Jadwal</th><th>Outstanding Jurnal 2050</th><th>Selisih</th><th>Status</th><th>Keterangan</th></tr></thead>
+<tbody>${rows}</tbody>
+<tfoot><tr><th>TOTAL</th><th style="text-align:right">${formatRp(totalJadwal)}</th><th style="text-align:right">${formatRp(totalGl)}</th><th style="text-align:right">${formatRp(totalSelisih)}</th><th>${esc(statusTotal)}</th><th></th></tr></tfoot>
+</table>`;
+
+  return `${kopHtml(
+    'REKONSILIASI PINJAMAN',
+    'OUTSTANDING JURNAL 2050 VS SISA JADWAL',
+    kop,
+  )}
+${tabel}
+<p style="margin-top:10px"><b>Catatan:</b> Rekonsiliasi ini tidak mengoreksi otomatis; selisih harus ditindaklanjuti manual.</p>`;
 }
 
 /** Bungkus HTML laporan jadi dokumen print siap window.print / save-to-PDF.
