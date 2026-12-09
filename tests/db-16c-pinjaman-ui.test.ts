@@ -24,6 +24,7 @@ import { postingJurnal } from '../src/db/posting.js';
 import { AKUN_MODAL } from '../src/db/coa.js';
 import { validasiBentukPinjamanSimpan } from '../src/main/validation.js';
 import type { JurnalBarisInput } from '../src/core/types.js';
+import { bacaPinjamanUi } from './helpers/pinjamanUi.js';
 
 const ROOT = fileURLToPath(new URL('../', import.meta.url));
 const baca = (path: string): string => readFileSync(join(ROOT, path), 'utf8');
@@ -271,7 +272,7 @@ describe('DB-16c — mode sudah berjalan', () => {
 describe('DB-16c — IPC, API, UI, dan menu', () => {
   const APP = baca('src/renderer/App.tsx');
   const TRANSAKSI = baca('src/renderer/components/TransaksiTab.tsx');
-  const UI = baca('src/renderer/components/PinjamanTab.tsx');
+  const UI = bacaPinjamanUi();
   const API = baca('src/renderer/lib/api.ts');
   const IPC = baca('src/main/ipc.ts');
   const SERVICE = baca('src/db/pinjaman.ts');
@@ -430,7 +431,7 @@ describe('DB-16c — validasi bentuk server', () => {
 });
 
 describe('T-PJ03 — baris pinjaman dibatalkan', () => {
-  const UI = baca('src/renderer/components/PinjamanTab.tsx');
+  const UI = bacaPinjamanUi();
 
   it('mereduksi opacity baris dibatalkan tanpa ternary cabang kembar', () => {
     const mulai = UI.indexOf('pinjaman dibatalkan direduksi seluruh barisnya');
@@ -448,7 +449,7 @@ describe('T-PJ03 — baris pinjaman dibatalkan', () => {
 });
 
 describe('T-PJ04 — caption kartu utang tidak dobel', () => {
-  const UI = baca('src/renderer/components/PinjamanTab.tsx');
+  const UI = bacaPinjamanUi();
   // JSX memecah caption ke beberapa baris; rapikan spasi sebelum diperiksa.
   const teks = UI.replace(/\s+/g, ' ');
 
@@ -459,7 +460,7 @@ describe('T-PJ04 — caption kartu utang tidak dobel', () => {
 });
 
 describe('T-PJ05 — batas tanggal bayar dan label pokok awal berjalan', () => {
-  const UI = baca('src/renderer/components/PinjamanTab.tsx');
+  const UI = bacaPinjamanUi();
 
   it('membatasi tanggal bayar angsuran ke hari ini lewat max', () => {
     const mulai = UI.indexOf('label="Tanggal bayar"');

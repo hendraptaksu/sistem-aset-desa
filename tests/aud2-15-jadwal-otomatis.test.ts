@@ -8,7 +8,6 @@
 // - Input bunga rencana + tombol generator hanya aktif saat target > 0 dan
 //   tenor bulat >= 1, serta terpasang di form Pinjaman LPD.
 
-import { readFileSync } from 'node:fs';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
@@ -19,6 +18,7 @@ import {
 import { openDb } from '../src/db/database.js';
 import { buatPinjaman } from '../src/db/pinjaman.js';
 import { formatRp } from '../src/utils/format.js';
+import { bacaPinjamanUi } from './helpers/pinjamanUi.js';
 import {
   KontrolJadwalOtomatis,
   PinjamanTab,
@@ -288,10 +288,7 @@ describe('AUD2-15 — kontrol UI generator jadwal', () => {
   });
 
   it('menyambungkan generator ke state jadwal dan validasi total pokok', () => {
-    const ui = readFileSync(
-      new URL('../src/renderer/components/PinjamanTab.tsx', import.meta.url),
-      'utf8',
-    );
+    const ui = bacaPinjamanUi();
     expect(ui).toContain('buatJadwalAngsuranOtomatis');
     expect(ui).toContain('setJadwal(');
     expect(ui).toContain('cocokPokok');
@@ -321,10 +318,7 @@ describe('UI-A25 — batas dan konfirmasi generator jadwal', () => {
   });
 
   it('menyambungkan konfirmasi tenor besar dan info sukses ke form', () => {
-    const ui = readFileSync(
-      new URL('../src/renderer/components/PinjamanTab.tsx', import.meta.url),
-      'utf8',
-    );
+    const ui = bacaPinjamanUi();
     expect(ui).toContain(
       'Jadwal angsuran akan dibuat sebanyak ${Number(tenor)} baris. Periksa kembali sebelum melanjutkan.',
     );

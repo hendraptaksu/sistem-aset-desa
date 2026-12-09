@@ -39,6 +39,7 @@ const DOKUMEN_KANONIK = [
   'rilis.md',
   'tiket-audit-ui-2026-11.md',
   'tiket-pinjaman-2026-12.md',
+  'tiket-pinjaman-ia-2026-12.md',
 ] as const;
 
 const DOKUMEN_PENGGUNA = [README, PENGGUNA, PEMERIKSAAN, PORTABLE, SKEMA, PRINSIP];

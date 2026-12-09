@@ -8,19 +8,14 @@
 // - tab Pinjaman menyediakan Pratinjau Cetak + Simpan PDF yang nonaktif saat
 //   data belum siap.
 
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { bacaPinjamanUi } from './helpers/pinjamanUi.js';
 import type { MutasiPinjamanHasil } from '../src/core/pinjamanMutasi.js';
 import type { HasilRekonsiliasiPinjaman } from '../src/core/pinjamanRekonsiliasi.js';
 import {
   pinjamanMutasiToHtml,
   rekonsiliasiPinjamanToHtml,
 } from '../src/features/export/workbooks.js';
-
-const ROOT = fileURLToPath(new URL('../', import.meta.url));
-const baca = (path: string): string => readFileSync(join(ROOT, path), 'utf8');
 
 const RP = (rupiah: number): number => rupiah * 100;
 
@@ -192,7 +187,7 @@ describe('T-PJ02 — rekonsiliasi HTML', () => {
 
 describe('T-PJ02 — tombol cetak di tab Pinjaman', () => {
   it('memakai builder, PratinjauHtmlModal, dan api.savePdf dengan status nonaktif', () => {
-    const UI = baca('src/renderer/components/PinjamanTab.tsx');
+    const UI = bacaPinjamanUi();
     expect(UI).toContain('pinjamanMutasiToHtml');
     expect(UI).toContain('rekonsiliasiPinjamanToHtml');
     expect(UI).toContain('PratinjauHtmlModal');

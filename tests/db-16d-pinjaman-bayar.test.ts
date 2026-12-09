@@ -39,6 +39,7 @@ import { simpanSaldoAwal } from '../src/db/saldoAwal.js';
 import { tutupBuku } from '../src/db/tutup.js';
 import { validasiBentukPinjamanBayar } from '../src/main/validation.js';
 import type { JurnalBarisInput } from '../src/core/types.js';
+import { bacaPinjamanUi } from './helpers/pinjamanUi.js';
 
 const ROOT = fileURLToPath(new URL('../', import.meta.url));
 const baca = (path: string): string => readFileSync(join(ROOT, path), 'utf8');
@@ -686,7 +687,7 @@ describe('DB-16d — T-B05: jurnal dua-sisi 2050 ditolak dan angka neto diseraga
 describe('DB-16d — T-B06: debit beban non-bunga wajib konfirmasi (peringatan, bukan error)', () => {
   const IPC = baca('src/main/ipc.ts');
   const API = baca('src/renderer/lib/api.ts');
-  const UI = baca('src/renderer/components/PinjamanTab.tsx');
+  const UI = bacaPinjamanUi();
   const SERVICE = baca('src/db/pinjaman.ts');
 
   /**
@@ -851,7 +852,7 @@ describe('DB-16d — validasi bentuk, IPC, API, UI, dan dokumentasi', () => {
   const VALIDATION = baca('src/main/validation.ts');
   const SERVICE = baca('src/db/pinjaman.ts');
   const API = baca('src/renderer/lib/api.ts');
-  const UI = baca('src/renderer/components/PinjamanTab.tsx');
+  const UI = bacaPinjamanUi();
   const AUDIT_DETAIL = baca('src/utils/auditDetail.ts');
   const PANDUAN = baca('docs/panduan-pengguna.md');
 
