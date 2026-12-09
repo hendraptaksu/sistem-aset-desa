@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { DashboardHasil } from '../../features/dashboard/dashboard.js';
+import type { RingkasanPinjamanDashboard } from '../../db/pinjaman.js';
 import { pesanBackupBasi, ringkasanBackup } from '../../utils/backup.js';
 import { formatRp, formatTanggal } from '../../utils/format.js';
 import { tanggalLokal } from '../../utils/tanggal.js';
@@ -23,7 +24,8 @@ export type DashboardTabTujuan =
   | 'transaksi'
   | 'panjar'
   | 'tutup'
-  | 'jurnal';
+  | 'jurnal'
+  | 'pinjaman';
 
 /** Form terpandu yang langsung dipilih saat membuka tab Transaksi. */
 export type DashboardFormTransaksi =
@@ -224,6 +226,82 @@ export function KonfirmasiRestoreLengkap({
   );
 }
 
+
+/**
+ * T-PJ06: kartu ringkasan pinjaman LPD di dashboard. Komponen murni agar bisa
+ * diuji tanpa memuat DB; bila `pinjaman` belum tersedia (pemanggil lama/test),
+ * kartu tetap tampil aman dengan angka nol dan tanpa peringatan.
+ */
+export function KartuPinjamanDashboard({
+  pinjaman,
+  onBukaTab,
+  sibuk = false,
+}: {
+  pinjaman?: RingkasanPinjamanDashboard;
+  onBukaTab: (tab: DashboardTabTujuan) => void;
+  sibuk?: boolean;
+}) {
+  const ringkasan = pinjaman ?? {
+    jumlah_aktif: 0,
+    outstanding: 0,
+    angsuran_lewat: [],
+    jumlah_angsuran_lewat: 0,
+  };
+  const tampil = ringkasan.angsuran_lewat.slice(0, 5);
+  const sisaTersembunyi = ringkasan.jumlah_angsuran_lewat - tampil.length;
+
+  return (
+    <Card className="min-w-0">
+      <div>
+        <h3 className="text-base font-bold">Pinjaman LPD</h3>
+        <p className="text-sm text-stone-600">Outstanding pinjaman aktif</p>
+      </div>
+      <p
+        className="mt-3 text-2xl font-bold text-emerald-900"
+        data-testid="outstanding-pinjaman"
+      >
+        {formatRp(ringkasan.outstanding)}
+      </p>
+      <p className="mt-1 text-sm text-stone-600" data-testid="jumlah-pinjaman-aktif">
+        {ringkasan.jumlah_aktif} pinjaman aktif
+      </p>
+
+      {ringkasan.jumlah_angsuran_lewat > 0 && (
+        <div
+          role="alert"
+          data-testid="peringatan-angsuran-pinjaman"
+          className="mt-3 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900"
+        >
+          <p className="font-bold">
+            {ringkasan.jumlah_angsuran_lewat} angsuran lewat jatuh tempo.
+          </p>
+          <ul className="mt-1 list-disc space-y-1 pl-4">
+            {tampil.map((a) => (
+              <li key={`${a.pinjaman_id}:${a.ke}`}>
+                {a.kreditur} — angsuran ke-{a.ke}, jatuh tempo{' '}
+                {formatTanggal(a.jatuh_tempo)}, sisa{' '}
+                {formatRp(a.sisa_pokok ?? a.pokok)}
+              </li>
+            ))}
+          </ul>
+          {sisaTersembunyi > 0 && (
+            <p className="mt-1">…dan {sisaTersembunyi} lainnya.</p>
+          )}
+        </div>
+      )}
+
+      <div className="mt-3">
+        <Button
+          variant="ghost"
+          disabled={sibuk}
+          onClick={() => onBukaTab('pinjaman')}
+        >
+          Buka Pinjaman LPD
+        </Button>
+      </div>
+    </Card>
+  );
+}
 
 export function DashboardTab({
   onBukaTab,
@@ -544,6 +622,12 @@ export function DashboardTab({
                 </table>
               </details>
             </Card>
+
+            <KartuPinjamanDashboard
+              pinjaman={data.pinjaman}
+              onBukaTab={onBukaTab}
+              sibuk={sibuk}
+            />
 
             <Card className="min-w-0">
               <div className="flex flex-wrap items-start justify-between gap-2">

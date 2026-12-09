@@ -64,6 +64,7 @@ import {
   listPinjamanBayar,
   laporanMutasiPinjaman,
   listPinjaman,
+  ringkasanPinjamanDashboard,
   simpanPinjamanLpd,
 } from '../db/pinjaman.js';
 import {
@@ -1770,7 +1771,15 @@ export function registerIpc(deps: IpcDeps): void {
         },
       );
       const dirBackup = deps.lokasiData().backupsDir;
-      return ok(denganBackupTerakhir(d, lastAutoBackup(dirBackup)));
+      // T-PJ06: outstanding + tunggakan pinjaman diturunkan dari DB saat
+      // membaca; builder murni tetap tidak menyentuh DB.
+      const denganPinjaman = {
+        ...d,
+        pinjaman: ringkasanPinjamanDashboard(deps.db(), {
+          sekarang: tanggalSekarang(),
+        }),
+      };
+      return ok(denganBackupTerakhir(denganPinjaman, lastAutoBackup(dirBackup)));
     } catch (e) {
       return fail(pesanError(e, GAGAL_MUAT));
     }

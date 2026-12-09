@@ -1071,6 +1071,75 @@ export function getPinjaman(db: Database.Database, id: string): Pinjaman | null 
   return row ? lengkapiPinjaman(db, row) : null;
 }
 
+/** Satu angsuran pinjaman aktif yang sudah melewati jatuh tempo (T-PJ06). */
+export type AngsuranLewatDashboard = {
+  pinjaman_id: string;
+  kreditur: string;
+  ke: number;
+  jatuh_tempo: string;
+  pokok: number;
+  /** Sisa pokok angsuran turunan; sama dengan `pokok` bila belum dibayar. */
+  sisa_pokok?: number;
+};
+
+/** Ringkasan pinjaman LPD untuk kartu dashboard (T-PJ06). */
+export type RingkasanPinjamanDashboard = {
+  /** Jumlah pinjaman berstatus AKTIF; DIBATALKAN tidak dihitung. */
+  jumlah_aktif: number;
+  /** Total outstanding pinjaman aktif (turunan, bukan angka tersimpan). */
+  outstanding: number;
+  /** Angsuran aktif dengan jatuh tempo < `sekarang` dan status belum LUNAS. */
+  angsuran_lewat: AngsuranLewatDashboard[];
+  jumlah_angsuran_lewat: number;
+};
+
+/**
+ * Adapter DB untuk kartu dashboard pinjaman LPD (T-PJ06).
+ *
+ * Tidak menyimpan angka baru: seluruh nominal dibaca dari `listPinjaman` yang
+ * sudah menurunkan outstanding/status dari jurnal. Pinjaman DIBATALKAN tidak
+ * dihitung sama sekali (pinjaman maupun angsurannya). Jatuh tempo yang sama
+ * dengan `sekarang` belum dianggap lewat. Urutan stabil: tanggal, kreditur,
+ * lalu nomor angsuran.
+ */
+export function ringkasanPinjamanDashboard(
+  db: Database.Database,
+  opsi: { sekarang?: string } = {},
+): RingkasanPinjamanDashboard {
+  const sekarang = teks(opsi.sekarang) || tanggalLokal();
+  const aktif = listPinjaman(db).filter((p) => p.status !== 'DIBATALKAN');
+  const angsuranLewat: AngsuranLewatDashboard[] = [];
+  for (const pinjaman of aktif) {
+    for (const angsuran of pinjaman.angsuran ?? []) {
+      if (angsuran.status === 'LUNAS') continue;
+      if (angsuran.jatuh_tempo >= sekarang) continue;
+      angsuranLewat.push({
+        pinjaman_id: pinjaman.id,
+        kreditur: pinjaman.kreditur,
+        ke: angsuran.ke,
+        jatuh_tempo: angsuran.jatuh_tempo,
+        pokok: angsuran.pokok,
+        ...(angsuran.sisa_pokok !== undefined
+          ? { sisa_pokok: angsuran.sisa_pokok }
+          : {}),
+      });
+    }
+  }
+  angsuranLewat.sort(
+    (a, b) =>
+      a.jatuh_tempo.localeCompare(b.jatuh_tempo) ||
+      a.kreditur.localeCompare(b.kreditur) ||
+      a.ke - b.ke ||
+      a.pinjaman_id.localeCompare(b.pinjaman_id),
+  );
+  return {
+    jumlah_aktif: aktif.length,
+    outstanding: aktif.reduce((s, p) => s + (p.outstanding ?? 0), 0),
+    angsuran_lewat: angsuranLewat,
+    jumlah_angsuran_lewat: angsuranLewat.length,
+  };
+}
+
 /** Outstanding turunan; null bila pinjaman tidak ada. */
 export function hitungOutstandingPinjaman(
   db: Database.Database,
