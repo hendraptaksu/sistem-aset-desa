@@ -1894,6 +1894,112 @@ export function batalkanPinjaman(
   return batalkanCatatanPinjaman(db, 'pencairan', input, opsi);
 }
 
+export type HapusPinjamanBerjalanInput = { id: string; alasan: string };
+
+/** Snapshot lengkap sebelum hard delete; disimpan di audit `PINJAMAN-HAPUS`. */
+export type SnapshotHapusPinjamanBerjalan = {
+  pinjaman: Pinjaman;
+  angsuran: PinjamanAngsuran[];
+  pembayaran: PinjamanBayar[];
+};
+
+export type HasilHapusPinjamanBerjalan = HasilPinjaman & {
+  snapshot?: SnapshotHapusPinjamanBerjalan;
+};
+
+/**
+ * T-PJ01 (opsi 1) — hapus aman pinjaman mode BERJALAN yang belum tersentuh.
+ *
+ * Hanya untuk membetulkan salah ketik saat input: pinjaman berjalan
+ * (`jurnal_pencairan_id` null) TIDAK boleh punya catatan pembayaran apa pun
+ * (termasuk yang sudah dibatalkan) dan tidak boleh punya jurnal tertaut.
+ * Catatan yang sudah punya jurnal wajib dikoreksi lewat pembatalan/reversal
+ * agar histori buku tetap utuh.
+ *
+ * Hard delete hanya menyentuh `pinjaman` + `pinjaman_angsuran` (FK cascade).
+ * Sebelum menghapus, snapshot pinjaman + seluruh angsuran + pembayaran
+ * ditulis ke audit `PINJAMAN-HAPUS` dalam transaksi yang sama sehingga
+ * penghapusan tetap dapat ditelusuri dan dibatalkan secara manual bila perlu.
+ */
+export function hapusPinjamanBerjalan(
+  db: Database.Database,
+  input: HapusPinjamanBerjalanInput,
+): HasilHapusPinjamanBerjalan {
+  try {
+    return db.transaction((): HasilHapusPinjamanBerjalan => {
+      const id = teks(input?.id);
+      const alasan = teks(input?.alasan);
+      if (!id) return gagal('ID pinjaman wajib diisi.');
+      if (alasan.length < 5)
+        return gagal('Alasan penghapusan wajib diisi minimal 5 karakter.');
+
+      const pinjaman = getPinjaman(db, id);
+      if (!pinjaman) return gagal('Pinjaman tidak ditemukan.');
+
+      if (teks(pinjaman.jurnal_pencairan_id))
+        return gagal(
+          'Pinjaman ini memiliki jurnal pencairan (mode PENCAIRAN). ' +
+            'Gunakan pembatalan/reversal pencairan, bukan hapus.',
+        );
+
+      // Pembayaran apa pun — aktif maupun sudah dibatalkan — mengunci hard
+      // delete karena jurnal dan riwayatnya tidak boleh hilang.
+      const pembayaran = daftarPembayaran(db, id);
+      if (pembayaran.length > 0)
+        return gagal(
+          'Pinjaman sudah memiliki catatan pembayaran/jurnal pembayaran tertaut, ' +
+            'termasuk yang sudah dibatalkan. Histori tidak bisa dihapus; ' +
+            'batalkan atau benahi catatan pembayaran lebih dulu.',
+        );
+
+      // Jaring pengaman terakhir: jangan sampai ada jurnal yang masih
+      // menunjuk pinjaman ini meski baris `pinjaman_bayar` tidak terbaca.
+      const jurnalTertaut = db
+        .prepare(
+          `SELECT id FROM jurnal WHERE id = ?
+           UNION
+           SELECT jurnal_id FROM pinjaman_bayar WHERE pinjaman_id = ?
+           LIMIT 1`,
+        )
+        .get(teks(pinjaman.jurnal_pencairan_id), id) as
+        | { id?: string }
+        | undefined;
+      if (jurnalTertaut)
+        return gagal(
+          'Masih ada jurnal tertaut ke pinjaman ini. ' +
+            'Gunakan pembatalan/reversal jurnal, bukan hapus pinjaman.',
+        );
+
+      const snapshot: SnapshotHapusPinjamanBerjalan = {
+        pinjaman,
+        angsuran: pinjaman.angsuran ?? [],
+        pembayaran,
+      };
+
+      const hapus = db.prepare('DELETE FROM pinjaman WHERE id = ?').run(id);
+      if (hapus.changes !== 1)
+        throw new Error('Baris pinjaman tidak terhapus tepat satu.');
+
+      catatAudit(db, {
+        aksi: `PINJAMAN-HAPUS ${id}`,
+        alasan,
+        lama: snapshot,
+        baru: { dihapus: true },
+        ref_type: 'pinjaman',
+        ref_id: id,
+      });
+
+      return { ...kosong, boleh: true, tersimpan: true, snapshot };
+    })();
+  } catch (e) {
+    return gagal(
+      `Penghapusan pinjaman gagal disimpan: ${
+        e instanceof Error ? e.message : String(e)
+      }`,
+    );
+  }
+}
+
 /** Alias DB-16d: pembayaran link-only memakai fungsi yang sama. */
 export const catatPembayaran = tautkanPembayaran;
 /** Alias Indonesia untuk pemanggil baru. */

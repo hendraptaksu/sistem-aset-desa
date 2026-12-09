@@ -359,6 +359,12 @@ export function PinjamanTab() {
   const [batalErr, setBatalErr] = useState<string | null>(null);
   const [batalBusy, setBatalBusy] = useState(false);
   const batalBusyRef = useRef(false);
+  // T-PJ01: hard delete khusus pinjaman BERJALAN yang belum tersentuh.
+  const [targetHapusBerjalan, setTargetHapusBerjalan] = useState<Pinjaman | null>(null);
+  const [alasanHapusBerjalan, setAlasanHapusBerjalan] = useState('');
+  const [hapusBerjalanErr, setHapusBerjalanErr] = useState<string | null>(null);
+  const [hapusBerjalanBusy, setHapusBerjalanBusy] = useState(false);
+  const hapusBerjalanBusyRef = useRef(false);
   /**
    * UI-A12: alasan pembatalan tinggal di state tab dan tidak dibuang saat
    * modal ditutup lewat latar/Escape/Tutup. Ref ini mengingat target terakhir
@@ -419,7 +425,7 @@ export function PinjamanTab() {
   // UI-A23: flag sibuk gabungan untuk aksi daftar (buka jadwal, kartu utang);
   // selama simpan pinjaman, bayar angsuran, atau pembatalan berjalan, aksi
   // daftar mati dengan alasan jelas, bukan diabaikan diam-diam.
-  const sibukAksiDaftar = busy || bayarBusy || batalBusy;
+  const sibukAksiDaftar = busy || bayarBusy || batalBusy || hapusBerjalanBusy;
   // UI-A24: flag dirty tab adalah derivasi isi form, bukan status yang diset
   // manual di banyak titik. Form pinjaman utama dihitung dari field-fieldnya
   // (formBerisiData); form bayar ikut dihitung hanya saat operator mengubah
@@ -1126,6 +1132,58 @@ export function PinjamanTab() {
     }
   }
 
+  // T-PJ01 — hapus aman pinjaman BERJALAN yang belum tersentuh.
+  function bukaHapusBerjalan(p: Pinjaman): void {
+    setTargetHapusBerjalan(p);
+    setAlasanHapusBerjalan('');
+    setHapusBerjalanErr(null);
+  }
+
+  async function simpanHapusBerjalan(): Promise<void> {
+    if (!targetHapusBerjalan || hapusBerjalanBusyRef.current) return;
+    const alasan = alasanHapusBerjalan.trim();
+    setHapusBerjalanErr(null);
+    if (alasan.length < 5) {
+      setHapusBerjalanErr('Alasan penghapusan wajib diisi minimal 5 karakter.');
+      return;
+    }
+    hapusBerjalanBusyRef.current = true;
+    setHapusBerjalanBusy(true);
+    const id = targetHapusBerjalan.id;
+    const kreditur = targetHapusBerjalan.kreditur;
+    try {
+      await api.pinjamanHapusBerjalan(id, alasan);
+      setTargetHapusBerjalan(null);
+      setAlasanHapusBerjalan('');
+      setInfo(
+        `Pinjaman berjalan ${kreditur} dihapus. Snapshot pinjaman dan seluruh ` +
+          'jadwal tersimpan di audit PINJAMAN-HAPUS untuk penelusuran.',
+      );
+      // Baris detail pinjaman yang sudah tidak ada tidak boleh tersisa di cache.
+      setDetail((prev) => {
+        if (!(id in prev)) return prev;
+        const next = { ...prev };
+        delete next[id];
+        return next;
+      });
+      setPembayaran((prev) => {
+        if (!(id in prev)) return prev;
+        const next = { ...prev };
+        delete next[id];
+        return next;
+      });
+      setDetailId((prev) => (prev === id ? '' : prev));
+      setBayar(null);
+      setBayarTersentuh(false);
+      await refresh();
+    } catch (e) {
+      setHapusBerjalanErr(pesanError(e));
+    } finally {
+      hapusBerjalanBusyRef.current = false;
+      setHapusBerjalanBusy(false);
+    }
+  }
+
   function toggleMutasiBulan(bulan: string): void {
     setMutasiBuka((prev) => ({ ...prev, [bulan]: !prev[bulan] }));
   }
@@ -1546,6 +1604,14 @@ export function PinjamanTab() {
                   pembayaran[p.id] !== undefined &&
                   pembayaranAktif.length === 0 &&
                   bayar?.pinjaman.id !== p.id;
+                // T-PJ01: hard delete hanya untuk BERJALAN tanpa pembayaran
+                // (termasuk yang dibatalkan) dan tanpa jurnal apa pun.
+                const bolehHapusBerjalan =
+                  !pinjamanBatal &&
+                  !p.jurnal_pencairan_id &&
+                  pembayaran[p.id] !== undefined &&
+                  daftarBayar.length === 0 &&
+                  bayar?.pinjaman.id !== p.id;
                 return (
                   <Fragment key={p.id}>
                     {/* UI-A26: pinjaman dibatalkan direduksi seluruh barisnya
@@ -1865,9 +1931,46 @@ export function PinjamanTab() {
                                   Pencairan dapat dibatalkan setelah tidak ada pembayaran aktif.
                                 </p>
                               ) : !p.jurnal_pencairan_id ? (
-                                <p className="text-sm text-stone-500">
-                                  Pinjaman sudah berjalan tidak memiliki jurnal pencairan untuk dibatalkan.
-                                </p>
+                                pinjamanBatal ? (
+                                  <p className="text-sm text-stone-500">
+                                    Pinjaman sudah dibatalkan.
+                                  </p>
+                                ) : bolehHapusBerjalan ? (
+                                  <div className="flex flex-wrap items-start gap-2">
+                                    <Button
+                                      variant="danger-outline"
+                                      disabled={
+                                        batalBusy ||
+                                        bayarBusy ||
+                                        hapusBerjalanBusy
+                                      }
+                                      onClick={() => bukaHapusBerjalan(p)}
+                                    >
+                                      Hapus pinjaman berjalan
+                                    </Button>
+                                    <p className="text-helper text-stone-500">
+                                      Hanya untuk salah ketik saat input. Pinjaman
+                                      yang sudah punya pembayaran atau jurnal tidak
+                                      dapat dihapus.
+                                    </p>
+                                  </div>
+                                ) : pembayaran[p.id] === undefined ? (
+                                  <p className="text-sm text-stone-500">
+                                    Memuat catatan pembayaran…
+                                  </p>
+                                ) : bayar?.pinjaman.id === p.id ? (
+                                  <p className="text-sm text-stone-500">
+                                    Tutup form pembayaran angsuran yang sedang
+                                    terbuka sebelum menghapus pinjaman.
+                                  </p>
+                                ) : (
+                                  <p className="text-sm text-stone-500">
+                                    Pinjaman berjalan ini sudah memiliki catatan
+                                    pembayaran (termasuk yang dibatalkan). Histori
+                                    tidak bisa dihapus; batalkan atau benahi
+                                    catatan pembayaran lebih dulu.
+                                  </p>
+                                )
                               ) : null}
                             </div>
                           </div>
@@ -2688,6 +2791,71 @@ export function PinjamanTab() {
                   : batalPerluKonfirmasi
                     ? 'Ya, lanjut buat jurnal balik'
                     : 'Batalkan catatan'}
+              </Button>
+            </div>
+          </div>
+        </Modal>
+      )}
+      {targetHapusBerjalan && (
+        <Modal
+          judul="Hapus pinjaman berjalan"
+          deskripsi={
+            <div className="space-y-2">
+              <p>
+                Penghapusan permanen hanya untuk pinjaman mode BERJALAN yang
+                belum memiliki pembayaran maupun jurnal. Gunakan untuk
+                membetulkan salah ketik saat input.
+              </p>
+              <p>
+                Pinjaman beserta seluruh jadwal angsurannya dihapus. Snapshot
+                lengkap tetap dicatat di audit PINJAMAN-HAPUS beserta alasannya.
+              </p>
+            </div>
+          }
+          onTutup={() => {
+            if (hapusBerjalanBusy) return;
+            setTargetHapusBerjalan(null);
+            setHapusBerjalanErr(null);
+          }}
+          sibuk={hapusBerjalanBusy}
+          lebar="md"
+        >
+          <div className="space-y-3">
+            <p className="text-sm text-stone-600">
+              Pinjaman: {targetHapusBerjalan.kreditur}; sisa pokok{' '}
+              {formatRp(targetHapusBerjalan.sisa_pokok_awal)};{' '}
+              {targetHapusBerjalan.angsuran?.length ?? 0} angsuran.
+            </p>
+            <Field label="Alasan penghapusan">
+              <TextArea
+                autoFocus
+                value={alasanHapusBerjalan}
+                disabled={hapusBerjalanBusy}
+                placeholder="cth: salah ketik sisa pokok, pinjaman belum tersentuh"
+                onChange={(e) => setAlasanHapusBerjalan(e.target.value)}
+              />
+            </Field>
+            {alasanHapusBerjalan.trim().length < 5 && (
+              <p className="text-helper text-stone-500">Minimal 5 karakter.</p>
+            )}
+            <ErrorBox msg={hapusBerjalanErr} />
+            <div className="flex flex-wrap justify-end gap-2">
+              <Button
+                variant="ghost"
+                disabled={hapusBerjalanBusy}
+                onClick={() => {
+                  setTargetHapusBerjalan(null);
+                  setHapusBerjalanErr(null);
+                }}
+              >
+                Tutup
+              </Button>
+              <Button
+                variant="danger"
+                disabled={hapusBerjalanBusy || alasanHapusBerjalan.trim().length < 5}
+                onClick={() => void simpanHapusBerjalan()}
+              >
+                {hapusBerjalanBusy ? 'Menghapus…' : 'Hapus pinjaman'}
               </Button>
             </div>
           </div>
