@@ -15,6 +15,7 @@ import {
 import { DaftarPinjaman } from './pinjaman/DaftarPinjaman.js';
 import { RekonsiliasiModal } from './pinjaman/RekonsiliasiModal.js';
 import { LaporanPinjaman } from './pinjaman/LaporanPinjaman.js';
+import { RingkasanPinjaman } from './pinjaman/RingkasanPinjaman.js';
 import { ModalPembatalan } from './pinjaman/ModalPembatalan.js';
 import { ModalHapusBerjalan } from './pinjaman/ModalHapusBerjalan.js';
 import { WizardPinjaman } from './pinjaman/WizardPinjaman.js';
@@ -23,9 +24,10 @@ import { usePinjamanTab } from './pinjaman/usePinjamanTab.js';
 
 export { bolehIsiJadwalOtomatis, KontrolJadwalOtomatis } from './pinjaman/jadwal.js';
 
-type SubTabPinjaman = 'daftar' | 'laporan';
+type SubTabPinjaman = 'ringkasan' | 'daftar' | 'laporan';
 
 const SUB_TAB_PINJAMAN: readonly SubTabItem<SubTabPinjaman>[] = [
+  { id: 'ringkasan', label: 'Ringkasan' },
   { id: 'daftar', label: 'Daftar' },
   { id: 'laporan', label: 'Laporan' },
 ];
@@ -33,9 +35,9 @@ const SUB_TAB_PINJAMAN: readonly SubTabItem<SubTabPinjaman>[] = [
 export function PinjamanTab() {
   const p = usePinjamanTab();
   const tenor = p.tenor;
-  // UI-PJ05: sub-tab lokal halaman. Ringkasan menyusul di UI-PJ06, jadi
-  // default sementara tetap Daftar.
-  const [subTab, setSubTab] = useState<SubTabPinjaman>('daftar');
+  // UI-PJ06: Ringkasan menjadi sub-tab default karena menjawab “apa yang perlu
+  // dibayar bulan ini” sebelum operator memindai daftar.
+  const [subTab, setSubTab] = useState<SubTabPinjaman>('ringkasan');
   const idSubTab = useId();
 
   /**
@@ -55,6 +57,16 @@ export function PinjamanTab() {
   function bukaKartuHutang(id: string): void {
     pilihSubTab('laporan');
     p.pilihKartuHutang(id);
+  }
+
+  /**
+   * UI-PJ06 sementara: Detail dari Ringkasan berpindah ke sub-tab Daftar lalu
+   * membuka jadwal pinjaman tersebut. UI-PJ07 akan menggantinya dengan halaman
+   * drill-down sendiri.
+   */
+  function bukaDetailDariRingkasan(id: string): void {
+    pilihSubTab('daftar');
+    if (p.detailId !== id) void p.toggleDetail(id);
   }
 
   return (
@@ -108,6 +120,12 @@ export function PinjamanTab() {
         <InfoBox testId="info-pinjaman">{p.info}</InfoBox>
       )}
 
+      {/* UI-PJ06: hasil bayar terlihat di sub-tab mana pun (termasuk Ringkasan),
+          bukan hanya di dalam detail Daftar. */}
+      {p.infoBayar && (
+        <InfoBox testId="info-bayar-pinjaman">{p.infoBayar}</InfoBox>
+      )}
+
       <WizardPinjaman p={p} />
 
       {p.bayar && (
@@ -130,6 +148,25 @@ export function PinjamanTab() {
 
       <div
         role="tabpanel"
+        id={idPanelSubTab(idSubTab, 'ringkasan')}
+        aria-labelledby={idTabSubTab(idSubTab, 'ringkasan')}
+        hidden={subTab !== 'ringkasan'}
+      >
+        <RingkasanPinjaman
+          list={p.list}
+          memuatDaftar={p.memuatDaftar}
+          errDaftar={p.errDaftar}
+          daftarSiap={p.daftarSiap}
+          sibukAksi={p.sibukAksiDaftar}
+          onCatatBaru={p.bukaWizard}
+          onBukaRekonsiliasi={p.bukaRekonsiliasi}
+          onMulaiBayar={p.mulaiBayar}
+          onBukaDetail={(pinjaman) => bukaDetailDariRingkasan(pinjaman.id)}
+        />
+      </div>
+
+      <div
+        role="tabpanel"
         id={idPanelSubTab(idSubTab, 'daftar')}
         aria-labelledby={idTabSubTab(idSubTab, 'daftar')}
         hidden={subTab !== 'daftar'}
@@ -144,7 +181,6 @@ export function PinjamanTab() {
           detailId={p.detailId}
           detailBusy={p.detailBusy}
           errDetail={p.errDetail}
-          infoBayar={p.infoBayar}
           infoBatal={p.infoBatal}
           bayar={p.bayar}
           bayarBusy={p.bayarBusy}

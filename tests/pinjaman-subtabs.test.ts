@@ -71,18 +71,29 @@ describe('UI-PJ05 — markup SubTabs', () => {
 describe('UI-PJ05 — panel di shell Pinjaman', () => {
   const UI = bacaPinjamanUi();
 
-  it('merender panel tabpanel dengan aria-labelledby untuk Daftar dan Laporan', () => {
+  it('merender panel tabpanel dengan aria-labelledby untuk Ringkasan, Daftar, dan Laporan', () => {
     expect(UI).toContain('role="tabpanel"');
+    expect(UI).toContain('id={idPanelSubTab(idSubTab, \'ringkasan\')}');
+    expect(UI).toContain('aria-labelledby={idTabSubTab(idSubTab, \'ringkasan\')}');
     expect(UI).toContain('id={idPanelSubTab(idSubTab, \'daftar\')}');
     expect(UI).toContain('aria-labelledby={idTabSubTab(idSubTab, \'daftar\')}');
     expect(UI).toContain('id={idPanelSubTab(idSubTab, \'laporan\')}');
     expect(UI).toContain('aria-labelledby={idTabSubTab(idSubTab, \'laporan\')}');
+    expect(UI).toContain("label: 'Ringkasan'");
     expect(UI).toContain("label: 'Daftar'");
     expect(UI).toContain("label: 'Laporan'");
+    // UI-PJ06: Ringkasan adalah sub-tab default.
+    expect(UI).toContain("useState<SubTabPinjaman>('ringkasan')");
   });
 
   it('hanya memasang LaporanPinjaman saat sub-tab Laporan aktif', () => {
     expect(UI).toContain("subTab === 'laporan' &&");
     expect(UI).toContain('<LaporanPinjaman');
+  });
+
+  it('memasang RingkasanPinjaman dengan aksi bayar dan detail', () => {
+    expect(UI).toContain('<RingkasanPinjaman');
+    expect(UI).toContain('onMulaiBayar={p.mulaiBayar}');
+    expect(UI).toContain('bukaDetailDariRingkasan');
   });
 });

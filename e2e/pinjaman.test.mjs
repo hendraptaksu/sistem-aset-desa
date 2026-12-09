@@ -40,6 +40,8 @@ test('bendahara melanjutkan pembayaran sebagian, membatalkan catatan, dan arus k
       });
       await page.getByRole('navigation', { name: 'Menu utama' })
         .getByRole('button', { name: 'Pinjaman LPD', exact: true }).click();
+      // UI-PJ06: Ringkasan adalah sub-tab default; alur jadwal ada di Daftar.
+      await page.getByRole('tab', { name: 'Daftar', exact: true }).click();
       await page.getByRole('button', { name: 'Lihat jadwal', exact: true }).click();
       await page.getByRole('button', { name: 'Bayar Angsuran', exact: true }).click();
       await page.getByLabel('Tanggal bayar', { exact: true }).fill('2025-03-01');
@@ -286,9 +288,14 @@ test('bendahara berpindah sub-tab Daftar dan Laporan pada menu Pinjaman LPD',
       await page.getByRole('navigation', { name: 'Menu utama' })
         .getByRole('button', { name: 'Pinjaman LPD', exact: true }).click();
 
+      const tabRingkasan = page.getByRole('tab', { name: 'Ringkasan', exact: true });
       const tabDaftar = page.getByRole('tab', { name: 'Daftar', exact: true });
       const tabLaporan = page.getByRole('tab', { name: 'Laporan', exact: true });
-      await tabDaftar.waitFor();
+      // UI-PJ06: Ringkasan tampil lebih dulu; Daftar dibuka lewat sub-tab.
+      await tabRingkasan.waitFor();
+      assert.equal(await tabRingkasan.getAttribute('aria-selected'), 'true');
+      await page.getByText('Ringkasan Pinjaman LPD', { exact: true }).waitFor();
+      await tabDaftar.click();
       assert.equal(await tabDaftar.getAttribute('aria-selected'), 'true');
       await page.getByText('Daftar Pinjaman LPD', { exact: true }).waitFor();
 
@@ -309,6 +316,82 @@ test('bendahara berpindah sub-tab Daftar dan Laporan pada menu Pinjaman LPD',
       assert.equal(await tabLaporan.getAttribute('aria-selected'), 'true');
       await page.getByText('Kartu Utang / Mutasi Bulanan', { exact: true }).waitFor();
       await page.getByText('Saldo awal periode', { exact: true }).waitFor();
+    } finally {
+      await app?.close();
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+test('bendahara membayar angsuran langsung dari Ringkasan dengan isian terisi',
+  { timeout: 120_000 }, async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'pura-loan-ringkasan-e2e-'));
+    let app;
+    try {
+      const { ELECTRON_RENDERER_URL: _ignore, ...baseEnv } = process.env;
+      app = await electron.launch({
+        args: ['.', `--user-data-dir=${join(dir, 'profile')}`],
+        cwd: process.cwd(),
+        env: { ...baseEnv, PURA_DB: join(dir, 'pura.db'), PURA_SEED_DEV: 'false' },
+      });
+      const page = await app.firstWindow();
+      await page.getByLabel('PIN baru 6 digit').fill('123456');
+      await page.getByLabel('Ulangi PIN baru', { exact: true }).fill('123456');
+      await page.getByRole('button', { name: 'Simpan PIN', exact: true }).click();
+      await page.getByRole('button', { name: 'Saya sudah mencatat', exact: true }).click();
+
+      const dibuat = await page.evaluate(async () => {
+        const awal = await window.api.invoke('saldo-awal:posting', {
+          tanggal: '2025-01-01', saldo: [{ akun_kode: '1001', nominal: 2_000_000_000 }],
+        });
+        if (!awal.ok) throw new Error(awal.error);
+        const loan = await window.api.invoke('pinjaman:simpan', {
+          mode: 'PENCAIRAN', kreditur: 'LPD Ringkasan E2E', tanggal: '2025-02-01',
+          akunKas: '1001', pokok: 1_000_000_000, tenor: 1,
+          angsuran: [{ ke: 1, jatuh_tempo: '2025-03-01', pokok: 1_000_000_000, bunga: 10_000_000 }],
+        });
+        if (!loan.ok) throw new Error(loan.error);
+        return loan.data.pinjaman.id;
+      });
+      assert.ok(dibuat);
+
+      await page.getByRole('navigation', { name: 'Menu utama' })
+        .getByRole('button', { name: 'Pinjaman LPD', exact: true }).click();
+
+      // Ringkasan default menampilkan KPI dan angsuran yang perlu dibayar.
+      const tabRingkasan = page.getByRole('tab', { name: 'Ringkasan', exact: true });
+      await tabRingkasan.waitFor();
+      assert.equal(await tabRingkasan.getAttribute('aria-selected'), 'true');
+      await page.getByText('Ringkasan Pinjaman LPD', { exact: true }).waitFor();
+      await page.getByText('Perlu dibayar', { exact: true }).waitFor();
+      await page.getByText('LPD Ringkasan E2E', { exact: true }).first().waitFor();
+
+      // Aksi cepat: Bayar membuka modal dengan prefill sisa pokok/bunga.
+      await page.getByRole('button', { name: 'Bayar', exact: true }).click();
+      const modal = page.getByRole('dialog', {
+        name: 'Bayar angsuran ke-1 — LPD Ringkasan E2E',
+        exact: true,
+      });
+      await modal.waitFor();
+      const tanggal = await modal.getByLabel('Tanggal bayar', { exact: true }).inputValue();
+      assert.ok(tanggal, 'tanggal bayar harus terisi otomatis');
+      assert.equal(
+        (await modal.getByLabel('Pokok dibayar (Rp)', { exact: true }).inputValue()).replace(/\D/g, ''),
+        '10000000',
+      );
+      assert.equal(
+        (await modal.getByLabel('Bunga dibayar (Rp)', { exact: true }).inputValue()).replace(/\D/g, ''),
+        '100000',
+      );
+
+      // Tutup tanpa perubahan: tidak ada konfirmasi dan tidak ada pembayaran.
+      await modal.getByRole('button', { name: 'Batal', exact: true }).click();
+      await modal.waitFor({ state: 'detached' });
+      const pembayaran = await page.evaluate(async (id) => {
+        const r = await window.api.invoke('pinjaman:pembayaran', id);
+        if (!r.ok) throw new Error(r.error);
+        return r.data;
+      }, dibuat);
+      assert.equal(pembayaran.length, 0);
     } finally {
       await app?.close();
       await rm(dir, { recursive: true, force: true });

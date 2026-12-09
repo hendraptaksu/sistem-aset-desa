@@ -2,8 +2,13 @@ import type { BarisJadwalAngsuran } from '../../../core/pinjamanAngsuran.js';
 import type { Pinjaman, PinjamanAngsuran, PinjamanBayar } from '../../../core/types.js';
 import type { ModePinjamanApi } from '../../lib/api.js';
 import { tanggalKalenderValid } from '../../../core/posting.js';
+import { sisaAngsuran } from '../../../core/pinjamanRingkasan.js';
 import { formatRp } from '../../../utils/format.js';
 import { tanggalLokal } from '../../../utils/tanggal.js';
+
+// UI-PJ06: logika sisa angsuran kini tinggal di core agar Ringkasan dan Daftar
+// memakai satu sumber yang sama; ekspor lama dipertahankan untuk pemanggil.
+export { sisaAngsuran };
 
 export type BarisJadwal = BarisJadwalAngsuran;
 
@@ -153,26 +158,6 @@ export type FormBayar = {
 export type TargetPembatalan =
   | { jenis: 'pembayaran'; pinjaman: Pinjaman; pembayaran: PinjamanBayar }
   | { jenis: 'pencairan'; pinjaman: Pinjaman };
-
-export function sisaAngsuran(a: PinjamanAngsuran): {
-  pokokDibayar: number;
-  bungaDibayar: number;
-  sisaPokok: number;
-  sisaBunga: number;
-  status: 'BELUM' | 'SEBAGIAN' | 'LUNAS';
-} {
-  const pokokDibayar = a.pokok_dibayar ?? (a.dibayar ? a.pokok : 0);
-  const bungaDibayar = a.bunga_dibayar ?? (a.dibayar ? a.bunga : 0);
-  const sisaPokok = a.sisa_pokok ?? Math.max(0, a.pokok - pokokDibayar);
-  const sisaBunga = a.sisa_bunga ?? Math.max(0, a.bunga - bungaDibayar);
-  return {
-    pokokDibayar,
-    bungaDibayar,
-    sisaPokok,
-    sisaBunga,
-    status: a.status ?? (a.dibayar ? 'LUNAS' : 'BELUM'),
-  };
-}
 
 export function pinjamanDibatalkan(p: Pinjaman): boolean {
   return p.status === 'DIBATALKAN';

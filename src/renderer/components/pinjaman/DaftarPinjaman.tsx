@@ -27,7 +27,6 @@ export type DaftarPinjamanProps = {
   detailId: string;
   detailBusy: string;
   errDetail: string | null;
-  infoBayar: string | null;
   infoBatal: string | null;
   bayar: FormBayar | null;
   bayarBusy: boolean;
@@ -55,7 +54,6 @@ export function DaftarPinjaman({
   detailId,
   detailBusy,
   errDetail,
-  infoBayar,
   infoBatal,
   bayar,
   bayarBusy,
@@ -246,9 +244,6 @@ export function DaftarPinjaman({
                             detail (gagal muat, bayar angsuran, pembatalan). */}
                         <div id={`pinjaman-detail-${p.id}`}>
                           <ErrorBox msg={errDetail} />
-                          {infoBayar && (
-                            <InfoBox className="mb-2">{infoBayar}</InfoBox>
-                          )}
                           {infoBatal && (
                             <InfoBox className="mb-2">{infoBatal}</InfoBox>
                           )}
