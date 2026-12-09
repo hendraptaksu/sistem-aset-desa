@@ -250,3 +250,67 @@ test('bendahara mencatat pencairan baru lewat wizard tiga langkah',
       await rm(dir, { recursive: true, force: true });
     }
   });
+
+test('bendahara berpindah sub-tab Daftar dan Laporan pada menu Pinjaman LPD',
+  { timeout: 120_000 }, async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'pura-loan-subtab-e2e-'));
+    let app;
+    try {
+      const { ELECTRON_RENDERER_URL: _ignore, ...baseEnv } = process.env;
+      app = await electron.launch({
+        args: ['.', `--user-data-dir=${join(dir, 'profile')}`],
+        cwd: process.cwd(),
+        env: { ...baseEnv, PURA_DB: join(dir, 'pura.db'), PURA_SEED_DEV: 'false' },
+      });
+      const page = await app.firstWindow();
+      await page.getByLabel('PIN baru 6 digit').fill('123456');
+      await page.getByLabel('Ulangi PIN baru', { exact: true }).fill('123456');
+      await page.getByRole('button', { name: 'Simpan PIN', exact: true }).click();
+      await page.getByRole('button', { name: 'Saya sudah mencatat', exact: true }).click();
+
+      const dibuat = await page.evaluate(async () => {
+        const awal = await window.api.invoke('saldo-awal:posting', {
+          tanggal: '2025-01-01', saldo: [{ akun_kode: '1001', nominal: 2_000_000_000 }],
+        });
+        if (!awal.ok) throw new Error(awal.error);
+        const loan = await window.api.invoke('pinjaman:simpan', {
+          mode: 'PENCAIRAN', kreditur: 'LPD Sub-tab E2E', tanggal: '2025-02-01',
+          akunKas: '1001', pokok: 1_000_000_000, tenor: 1,
+          angsuran: [{ ke: 1, jatuh_tempo: '2025-03-01', pokok: 1_000_000_000, bunga: 10_000_000 }],
+        });
+        if (!loan.ok) throw new Error(loan.error);
+        return loan.data.pinjaman.id;
+      });
+      assert.ok(dibuat);
+
+      await page.getByRole('navigation', { name: 'Menu utama' })
+        .getByRole('button', { name: 'Pinjaman LPD', exact: true }).click();
+
+      const tabDaftar = page.getByRole('tab', { name: 'Daftar', exact: true });
+      const tabLaporan = page.getByRole('tab', { name: 'Laporan', exact: true });
+      await tabDaftar.waitFor();
+      assert.equal(await tabDaftar.getAttribute('aria-selected'), 'true');
+      await page.getByText('Daftar Pinjaman LPD', { exact: true }).waitFor();
+
+      // Pindah ke Laporan: Kartu Utang tampil dan mutasi periode dimuat.
+      await tabLaporan.click();
+      assert.equal(await tabLaporan.getAttribute('aria-selected'), 'true');
+      await page.getByText('Kartu Utang / Mutasi Bulanan', { exact: true }).waitFor();
+      await page.getByText('Saldo awal periode', { exact: true }).waitFor();
+
+      // Navigasi keyboard pola tabs: panah kiri kembali ke Daftar.
+      await tabLaporan.focus();
+      await page.keyboard.press('ArrowLeft');
+      assert.equal(await tabDaftar.getAttribute('aria-selected'), 'true');
+      await page.getByText('Daftar Pinjaman LPD', { exact: true }).waitFor();
+
+      // Tombol "Kartu utang" dari daftar ikut memindahkan ke tab Laporan.
+      await page.getByRole('button', { name: 'Kartu utang', exact: true }).click();
+      assert.equal(await tabLaporan.getAttribute('aria-selected'), 'true');
+      await page.getByText('Kartu Utang / Mutasi Bulanan', { exact: true }).waitFor();
+      await page.getByText('Saldo awal periode', { exact: true }).waitFor();
+    } finally {
+      await app?.close();
+      await rm(dir, { recursive: true, force: true });
+    }
+  });

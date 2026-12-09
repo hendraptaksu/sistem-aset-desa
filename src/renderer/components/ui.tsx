@@ -50,6 +50,126 @@ export function Select(props: React.SelectHTMLAttributes<HTMLSelectElement>) {
   return <select {...props} className={clsx(inputCls, props.className)} />;
 }
 
+/** Arah navigasi keyboard antar sub-tab. */
+export type ArahSubTab = 'kiri' | 'kanan' | 'awal' | 'akhir';
+
+export type SubTabItem<T extends string = string> = {
+  id: T;
+  label: string;
+  /** Penanda tambahan di samping label, mis. jumlah selisih. */
+  badge?: ReactNode;
+};
+
+/**
+ * Indeks tab tujuan untuk navigasi keyboard pola ARIA tabs. Navigasi panah
+ * berputar (kiri dari tab pertama ke tab terakhir), sedangkan Home/End menuju
+ * ujung. Mengembalikan -1 bila daftar kosong.
+ */
+export function indeksTabBerikutnya(
+  jumlah: number,
+  aktif: number,
+  arah: ArahSubTab,
+): number {
+  if (jumlah <= 0) return -1;
+  const i = Math.min(Math.max(aktif, 0), jumlah - 1);
+  if (arah === 'awal') return 0;
+  if (arah === 'akhir') return jumlah - 1;
+  if (arah === 'kiri') return (i - 1 + jumlah) % jumlah;
+  return (i + 1) % jumlah;
+}
+
+/** Id tombol tab; dipakai bersama oleh `SubTabs` dan panel pemanggil. */
+export function idTabSubTab(dasar: string, id: string): string {
+  return `${dasar}-tab-${id}`;
+}
+
+/** Id panel tab; dirujuk `aria-controls` tombol tab. */
+export function idPanelSubTab(dasar: string, id: string): string {
+  return `${dasar}-panel-${id}`;
+}
+
+/**
+ * UI-PJ05: navigasi sub-tab lokal di dalam satu halaman (bukan `<select>`).
+ * Komponen ini hanya merender `tablist`; pemanggil merender panel dengan
+ * `role="tabpanel"` dan `aria-labelledby` memakai helper id di atas. Panah
+ * kiri/kanan berputar, Home/End menuju ujung, dan hanya tab aktif yang masuk
+ * urutan Tab.
+ */
+export function SubTabs<T extends string>({
+  items,
+  aktif,
+  onPilih,
+  idDasar,
+  label = 'Sub-tab',
+}: {
+  items: readonly SubTabItem<T>[];
+  aktif: T;
+  onPilih: (id: T) => void;
+  idDasar: string;
+  label?: string;
+}) {
+  const refs = useRef<(HTMLButtonElement | null)[]>([]);
+
+  function pilihIndeks(indeks: number): void {
+    const item = items[indeks];
+    if (!item) return;
+    onPilih(item.id);
+    refs.current[indeks]?.focus();
+  }
+
+  function tanganiTombol(
+    e: React.KeyboardEvent<HTMLButtonElement>,
+    indeks: number,
+  ): void {
+    let arah: ArahSubTab | null = null;
+    if (e.key === 'ArrowLeft') arah = 'kiri';
+    else if (e.key === 'ArrowRight') arah = 'kanan';
+    else if (e.key === 'Home') arah = 'awal';
+    else if (e.key === 'End') arah = 'akhir';
+    if (!arah) return;
+    e.preventDefault();
+    pilihIndeks(indeksTabBerikutnya(items.length, indeks, arah));
+  }
+
+  return (
+    <div
+      role="tablist"
+      aria-label={label}
+      className="flex flex-wrap gap-1 border-b border-stone-200"
+    >
+      {items.map((item, indeks) => {
+        const aktifIni = item.id === aktif;
+        return (
+          <button
+            key={item.id}
+            ref={(el) => {
+              refs.current[indeks] = el;
+            }}
+            type="button"
+            role="tab"
+            id={idTabSubTab(idDasar, item.id)}
+            aria-selected={aktifIni}
+            aria-controls={idPanelSubTab(idDasar, item.id)}
+            tabIndex={aktifIni ? 0 : -1}
+            onClick={() => onPilih(item.id)}
+            onKeyDown={(e) => tanganiTombol(e, indeks)}
+            className={clsx(
+              '-mb-px inline-flex items-center gap-2 rounded-t-lg border-b-2 px-4 py-2 text-[15px] font-semibold',
+              RING_FOKUS,
+              aktifIni
+                ? 'border-emerald-700 bg-emerald-50 text-emerald-900'
+                : 'border-transparent text-stone-600 hover:bg-stone-100 hover:text-stone-900',
+            )}
+          >
+            <span>{item.label}</span>
+            {item.badge != null && <span>{item.badge}</span>}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
 export function Button({
   children,
   variant = 'primary',

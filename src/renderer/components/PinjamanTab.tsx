@@ -1,3 +1,4 @@
+import { useId, useState } from 'react';
 import { SaldoAwalGuard } from './SaldoAwalGuard.js';
 import {
   ALASAN_SIBUK,
@@ -6,10 +7,14 @@ import {
   InfoBox,
   KonfirmasiModal,
   PeringatanModal,
+  SubTabs,
+  idPanelSubTab,
+  idTabSubTab,
+  type SubTabItem,
 } from './ui.js';
 import { DaftarPinjaman } from './pinjaman/DaftarPinjaman.js';
 import { RekonsiliasiModal } from './pinjaman/RekonsiliasiModal.js';
-import { KartuUtangPinjaman } from './pinjaman/KartuUtangPinjaman.js';
+import { LaporanPinjaman } from './pinjaman/LaporanPinjaman.js';
 import { ModalPembatalan } from './pinjaman/ModalPembatalan.js';
 import { ModalHapusBerjalan } from './pinjaman/ModalHapusBerjalan.js';
 import { WizardPinjaman } from './pinjaman/WizardPinjaman.js';
@@ -18,9 +23,39 @@ import { usePinjamanTab } from './pinjaman/usePinjamanTab.js';
 
 export { bolehIsiJadwalOtomatis, KontrolJadwalOtomatis } from './pinjaman/jadwal.js';
 
+type SubTabPinjaman = 'daftar' | 'laporan';
+
+const SUB_TAB_PINJAMAN: readonly SubTabItem<SubTabPinjaman>[] = [
+  { id: 'daftar', label: 'Daftar' },
+  { id: 'laporan', label: 'Laporan' },
+];
+
 export function PinjamanTab() {
   const p = usePinjamanTab();
   const tenor = p.tenor;
+  // UI-PJ05: sub-tab lokal halaman. Ringkasan menyusul di UI-PJ06, jadi
+  // default sementara tetap Daftar.
+  const [subTab, setSubTab] = useState<SubTabPinjaman>('daftar');
+  const idSubTab = useId();
+
+  /**
+   * Ganti sub-tab dan kembalikan area gulir utama (`<main>` di App) ke atas.
+   * Reset hanya terjadi saat tab benar-benar berganti, bukan saat modal atau
+   * detail dibuka/ditutup.
+   */
+  function pilihSubTab(id: SubTabPinjaman): void {
+    if (id === subTab) return;
+    setSubTab(id);
+    if (typeof document === 'undefined') return;
+    const main = document.getElementById('main-content');
+    if (main) main.scrollTop = 0;
+  }
+
+  /** "Kartu utang" dari daftar: pindah ke Laporan lalu sorot pinjaman itu. */
+  function bukaKartuHutang(id: string): void {
+    pilihSubTab('laporan');
+    p.pilihKartuHutang(id);
+  }
 
   return (
     <div className="space-y-4">
@@ -61,6 +96,14 @@ export function PinjamanTab() {
         </div>
       </header>
 
+      <SubTabs
+        idDasar={idSubTab}
+        label="Bagian Pinjaman LPD"
+        items={SUB_TAB_PINJAMAN}
+        aktif={subTab}
+        onPilih={pilihSubTab}
+      />
+
       {p.info && (
         <InfoBox testId="info-pinjaman">{p.info}</InfoBox>
       )}
@@ -85,32 +128,63 @@ export function PinjamanTab() {
         />
       )}
 
-      <DaftarPinjaman
-        list={p.list}
-        memuatDaftar={p.memuatDaftar}
-        errDaftar={p.errDaftar}
-        daftarSiap={p.daftarSiap}
-        detail={p.detail}
-        pembayaran={p.pembayaran}
-        detailId={p.detailId}
-        detailBusy={p.detailBusy}
-        errDetail={p.errDetail}
-        infoBayar={p.infoBayar}
-        infoBatal={p.infoBatal}
-        bayar={p.bayar}
-        bayarBusy={p.bayarBusy}
-        batalBusy={p.batalBusy}
-        hapusBerjalanBusy={p.hapusBerjalanBusy}
-        sibukAksiDaftar={p.sibukAksiDaftar}
-        mutasiPinjamanId={p.mutasiPinjamanId}
-        labelAkun={p.labelAkun}
-        onToggleDetail={p.toggleDetail}
-        onMulaiBayar={p.mulaiBayar}
-        onPilihKartuHutang={p.pilihKartuHutang}
-        onBukaPembatalan={p.bukaPembatalan}
-        onBukaHapusBerjalan={p.bukaHapusBerjalan}
-        onCatatBaru={p.bukaWizard}
-      />
+      <div
+        role="tabpanel"
+        id={idPanelSubTab(idSubTab, 'daftar')}
+        aria-labelledby={idTabSubTab(idSubTab, 'daftar')}
+        hidden={subTab !== 'daftar'}
+      >
+        <DaftarPinjaman
+          list={p.list}
+          memuatDaftar={p.memuatDaftar}
+          errDaftar={p.errDaftar}
+          daftarSiap={p.daftarSiap}
+          detail={p.detail}
+          pembayaran={p.pembayaran}
+          detailId={p.detailId}
+          detailBusy={p.detailBusy}
+          errDetail={p.errDetail}
+          infoBayar={p.infoBayar}
+          infoBatal={p.infoBatal}
+          bayar={p.bayar}
+          bayarBusy={p.bayarBusy}
+          batalBusy={p.batalBusy}
+          hapusBerjalanBusy={p.hapusBerjalanBusy}
+          sibukAksiDaftar={p.sibukAksiDaftar}
+          mutasiPinjamanId={p.mutasiPinjamanId}
+          labelAkun={p.labelAkun}
+          onToggleDetail={p.toggleDetail}
+          onMulaiBayar={p.mulaiBayar}
+          onPilihKartuHutang={bukaKartuHutang}
+          onBukaPembatalan={p.bukaPembatalan}
+          onBukaHapusBerjalan={p.bukaHapusBerjalan}
+          onCatatBaru={p.bukaWizard}
+        />
+      </div>
+
+      <div
+        role="tabpanel"
+        id={idPanelSubTab(idSubTab, 'laporan')}
+        aria-labelledby={idTabSubTab(idSubTab, 'laporan')}
+        hidden={subTab !== 'laporan'}
+      >
+        {/* Hanya dipasang saat tab Laporan aktif agar efek `pinjamanMutasi`
+            tidak berjalan di tab Daftar. */}
+        {subTab === 'laporan' && (
+          <LaporanPinjaman
+            list={p.list}
+            mutasiPinjamanId={p.mutasiPinjamanId}
+            mutasiTahun={p.mutasiTahun}
+            mutasiBulan={p.mutasiBulan}
+            mutasiBuka={p.mutasiBuka}
+            batasMutasi={p.batasMutasi}
+            onPilihKartuHutang={p.pilihKartuHutang}
+            onUbahTahun={p.setMutasiTahun}
+            onUbahBulan={p.setMutasiBulan}
+            onToggleBulan={p.toggleMutasiBulan}
+          />
+        )}
+      </div>
 
       {p.rekonsiliasiBuka && (
         <RekonsiliasiModal
@@ -123,22 +197,6 @@ export function PinjamanTab() {
           onTutup={p.tutupRekonsiliasi}
         />
       )}
-
-      <KartuUtangPinjaman
-        list={p.list}
-        mutasiPinjamanId={p.mutasiPinjamanId}
-        mutasiTahun={p.mutasiTahun}
-        mutasiBulan={p.mutasiBulan}
-        mutasi={p.mutasi}
-        mutasiBusy={p.mutasiBusy}
-        mutasiErr={p.mutasiErr}
-        mutasiBuka={p.mutasiBuka}
-        batasMutasi={p.batasMutasi}
-        onPilihKartuHutang={p.pilihKartuHutang}
-        onUbahTahun={p.setMutasiTahun}
-        onUbahBulan={p.setMutasiBulan}
-        onToggleBulan={p.toggleMutasiBulan}
-      />
 
       {p.konfirmasiBuangIsian && (
         <KonfirmasiModal

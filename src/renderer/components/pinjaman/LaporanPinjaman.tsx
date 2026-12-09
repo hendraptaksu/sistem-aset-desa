@@ -1,8 +1,10 @@
-import { Fragment } from 'react';
+import { Fragment, useEffect, useState } from 'react';
 import type { MutasiPinjamanHasil } from '../../../core/pinjamanMutasi.js';
 import type { Pinjaman } from '../../../core/types.js';
 import { pinjamanMutasiToHtml } from '../../../features/export/workbooks.js';
 import { formatRp, formatTanggal } from '../../../utils/format.js';
+import { pesanError, PESAN_MUAT_GAGAL } from '../../../utils/pesanError.js';
+import { api } from '../../lib/api.js';
 import {
   alasanTombolNonaktif,
   Badge,
@@ -21,14 +23,65 @@ import {
   slugNamaFile,
 } from './bantuan.js';
 
-export type KartuUtangPinjamanProps = {
+/**
+ * UI-PJ05: efek `pinjamanMutasi` tinggal di komponen laporan. Karena komponen
+ * ini hanya dipasang saat sub-tab Laporan aktif, tab Daftar tidak pernah
+ * meminta data mutasi.
+ */
+function useMutasiPinjaman({
+  pinjamanId,
+  batas,
+  list,
+}: {
+  pinjamanId: string;
+  batas: { mulai: string; sampai: string } | null;
+  /** Ikut memicu muat ulang saat daftar pinjaman berubah (mis. setelah bayar). */
+  list: Pinjaman[];
+}) {
+  const [mutasi, setMutasi] = useState<MutasiPinjamanHasil | null>(null);
+  const [mutasiBusy, setMutasiBusy] = useState(false);
+  const [mutasiErr, setMutasiErr] = useState<string | null>(null);
+  const mulai = batas?.mulai ?? null;
+  const sampai = batas?.sampai ?? null;
+
+  useEffect(() => {
+    if (!pinjamanId || !mulai || !sampai) {
+      setMutasi(null);
+      setMutasiBusy(false);
+      // UI-A26: error lama tidak menempel saat pinjaman/periode berubah atau
+      // periode tidak valid — direset bersama hasilnya.
+      setMutasiErr(null);
+      return;
+    }
+    let aktif = true;
+    setMutasiBusy(true);
+    setMutasiErr(null);
+    void (async () => {
+      try {
+        const hasil = await api.pinjamanMutasi({ pinjamanId, mulai, sampai });
+        if (aktif) setMutasi(hasil);
+      } catch (e) {
+        if (aktif) {
+          setMutasi(null);
+          setMutasiErr(pesanError(e, PESAN_MUAT_GAGAL));
+        }
+      } finally {
+        if (aktif) setMutasiBusy(false);
+      }
+    })();
+    return () => {
+      aktif = false;
+    };
+  }, [pinjamanId, mulai, sampai, list]);
+
+  return { mutasi, mutasiBusy, mutasiErr };
+}
+
+export type LaporanPinjamanProps = {
   list: Pinjaman[];
   mutasiPinjamanId: string;
   mutasiTahun: string;
   mutasiBulan: string;
-  mutasi: MutasiPinjamanHasil | null;
-  mutasiBusy: boolean;
-  mutasiErr: string | null;
   mutasiBuka: Record<string, boolean>;
   batasMutasi: { mulai: string; sampai: string } | null;
   onPilihKartuHutang: (id: string) => void;
@@ -37,21 +90,24 @@ export type KartuUtangPinjamanProps = {
   onToggleBulan: (bulan: string) => void;
 };
 
-export function KartuUtangPinjaman({
+export function LaporanPinjaman({
   list,
   mutasiPinjamanId,
   mutasiTahun,
   mutasiBulan,
-  mutasi,
-  mutasiBusy,
-  mutasiErr,
   mutasiBuka,
   batasMutasi,
   onPilihKartuHutang,
   onUbahTahun,
   onUbahBulan,
   onToggleBulan,
-}: KartuUtangPinjamanProps) {
+}: LaporanPinjamanProps) {
+  const { mutasi, mutasiBusy, mutasiErr } = useMutasiPinjaman({
+    pinjamanId: mutasiPinjamanId,
+    batas: batasMutasi,
+    list,
+  });
+
   return (
     /* UI-A07: jangkar gulir untuk tombol "Kartu utang" di daftar pinjaman;
         kartu mutasi berada jauh di bawah sehingga tanpa gulir klik terasa

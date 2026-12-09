@@ -5,7 +5,6 @@ import { adalahErrorSaldoAwal, opsiSaldoAwal } from '../../lib/saldoAwal.js';
 import { tanggalKalenderValid } from '../../../core/posting.js';
 import type { Pinjaman, PinjamanAngsuran, PinjamanBayar } from '../../../core/types.js';
 import { buatJadwalAngsuranOtomatis } from '../../../core/pinjamanAngsuran.js';
-import type { MutasiPinjamanHasil } from '../../../core/pinjamanMutasi.js';
 import type { HasilRekonsiliasiPinjaman } from '../../../core/pinjamanRekonsiliasi.js';
 import { formatRp } from '../../../utils/format.js';
 import { tanggalLokal, tahunLokal } from '../../../utils/tanggal.js';
@@ -140,13 +139,11 @@ export function usePinjamanTab() {
    * mempertahankan alasan, sementara target berbeda tetap mulai kosong.
    */
   const kunciTargetBatalRef = useRef<string | null>(null);
-  // DB-16e — kartu utang / mutasi bulanan.
+  // DB-16e — kartu utang / mutasi bulanan. Hasil muat mutasi hidup di
+  // `LaporanPinjaman` (UI-PJ05) agar tab Daftar tidak memanggil API mutasi.
   const [mutasiPinjamanId, setMutasiPinjamanId] = useState('');
   const [mutasiTahun, setMutasiTahun] = useState(String(tahunLokal()));
   const [mutasiBulan, setMutasiBulan] = useState('');
-  const [mutasi, setMutasi] = useState<MutasiPinjamanHasil | null>(null);
-  const [mutasiBusy, setMutasiBusy] = useState(false);
-  const [mutasiErr, setMutasiErr] = useState<string | null>(null);
   const [mutasiBuka, setMutasiBuka] = useState<Record<string, boolean>>({});
   // DB-16f — rekonsiliasi 2050 vs jadwal (baca-saja). UI-PJ04: data hanya
   // dimuat saat modal "Periksa rekonsiliasi" dibuka, bukan saat halaman
@@ -291,39 +288,6 @@ export function usePinjamanTab() {
       return list[0]?.id ?? '';
     });
   }, [list]);
-
-  useEffect(() => {
-    if (!mutasiPinjamanId || !batasMutasi) {
-      setMutasi(null);
-      setMutasiBusy(false);
-      // UI-A26: error mutasi lama tidak boleh menempel saat pinjaman/periode
-      // berubah atau periode tidak valid — direset bersama hasilnya.
-      setMutasiErr(null);
-      return;
-    }
-    let aktif = true;
-    setMutasiBusy(true);
-    setMutasiErr(null);
-    void (async () => {
-      try {
-        const hasil = await api.pinjamanMutasi({
-          pinjamanId: mutasiPinjamanId,
-          ...batasMutasi,
-        });
-        if (aktif) setMutasi(hasil);
-      } catch (e) {
-        if (aktif) {
-          setMutasi(null);
-          setMutasiErr(pesanError(e, PESAN_MUAT_GAGAL));
-        }
-      } finally {
-        if (aktif) setMutasiBusy(false);
-      }
-    })();
-    return () => {
-      aktif = false;
-    };
-  }, [mutasiPinjamanId, mutasiTahun, mutasiBulan, list]);
 
   // UI-A24: nilai dirty sudah disinkronkan derivasi di atas; yang tersisa
   // hanyalah membersihkan status saat tab di-unmount agar tidak bocor ke tab
@@ -1069,7 +1033,6 @@ export function usePinjamanTab() {
   function pilihKartuHutang(id: string): void {
     setMutasiPinjamanId(id);
     setMutasiBuka({});
-    setMutasiErr(null);
     // UI-A07: kartu mutasi berada jauh di bawah daftar pinjaman; tanpa gulir,
     // klik tombol "Kartu utang" terasa tidak bereaksi. Tunggu commit render
     // dulu (requestAnimationFrame, pola pilihJenis di TransaksiTab) agar
@@ -1220,9 +1183,6 @@ export function usePinjamanTab() {
     mutasiPinjamanId,
     mutasiTahun,
     mutasiBulan,
-    mutasi,
-    mutasiBusy,
-    mutasiErr,
     mutasiBuka,
     rekonsiliasi,
     rekonsiliasiBusy,
