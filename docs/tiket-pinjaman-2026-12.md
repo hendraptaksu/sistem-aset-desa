@@ -13,7 +13,7 @@ T-PJ01/T-PJ02 masing-masing punya branch dari `dev`.
 
 | ID | Prioritas | Ringkasan | Branch | Usaha | Status |
 |----|-----------|-----------|--------|-------|--------|
-| T-PJ01 | P1 | Koreksi/batal pinjaman mode BERJALAN | `feat/pinjaman-koreksi-berjalan` | M | ⬜ |
+| T-PJ01 | P1 | Koreksi/batal pinjaman mode BERJALAN | `feat/pinjaman-koreksi-berjalan` | M | ✅ |
 | T-PJ02 | P2 | Cetak/ekspor Kartu Utang + Rekonsiliasi | `feat/pinjaman-cetak-kartu` | M | ⬜ |
 | T-PJ03 | P3 | Baris DIBATALKAN tidak direduksi opacity (ternary mati) | — | S | ⬜ |
 | T-PJ04 | P3 | Typo "sisa pokok sisa pokok" di Kartu Utang | — | S | ⬜ |
@@ -64,6 +64,11 @@ Status: ⬜ belum · 🔶 berjalan · ✅ selesai · ⛔ batal
     (harus batalkan pembayaran dulu — pola yang sama dengan pencairan).
   - Audit integritas tidak menambah temuan baru akibat jalur ini; test reg +
     test baru untuk guard "belum tersentuh".
+- **Implementasi (2026-12-09):** Opsi 1 — `hapusPinjamanBerjalan` (DB), channel
+  `pinjaman:hapus`, tombol "Hapus pinjaman berjalan" di UI. Guard: mode
+  BERJALAN, nol baris `pinjaman_bayar` (termasuk yang dibatalkan), tanpa jurnal
+  tertaut, alasan ≥5 karakter; snapshot lengkap dicatat sebagai audit
+  `PINJAMAN-HAPUS`. Tidak ada perubahan skema/`SCHEMA_VERSION`.
 
 ## T-PJ02 · Cetak/ekspor Kartu Utang + Rekonsiliasi pinjaman
 
