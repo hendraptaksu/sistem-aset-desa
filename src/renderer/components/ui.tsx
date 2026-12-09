@@ -850,7 +850,15 @@ export function Modal({
             <span aria-hidden="true">×</span>
           </button>
         </div>
-        <div className={clsx('mt-3 min-h-0 flex-1 overflow-y-auto', isiClassName)}>
+        {/* UI-19: beri ruang 6px agar cincin fokus (2px ring + 2px offset)
+            kontrol di kolom paling tepi tidak terpotong tepi scroll container.
+            `-mx-1.5` menahan lebar isi tetap sama seperti sebelumnya. */}
+        <div
+          className={clsx(
+            'mt-3 -mx-1.5 min-h-0 flex-1 overflow-y-auto px-1.5',
+            isiClassName,
+          )}
+        >
           <KedalamanModal.Provider value={kedalaman + 1}>{children}</KedalamanModal.Provider>
         </div>
       </div>

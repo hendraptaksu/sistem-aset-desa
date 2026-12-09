@@ -191,7 +191,24 @@ test('bendahara mencatat pencairan baru lewat wizard tiga langkah',
         .first().click();
       await modal.getByText('Data pinjaman', { exact: true }).waitFor();
 
-      // Langkah 1 — data pinjaman.
+      // UI-19: cincin fokus butuh 4px di luar kotak kontrol (2px ring +
+      // 2px offset). Kolom paling kiri/kanan harus punya ruang itu di dalam
+      // scroll container modal, jika tidak border/ring terpotong tepi.
+      const ruangRing = await modal.evaluate((dialog) => {
+        const badan = dialog.querySelector('div.overflow-y-auto');
+        if (!badan) throw new Error('badan modal tidak ditemukan');
+        const kotak = badan.getBoundingClientRect();
+        const input = [...dialog.querySelectorAll('input')].map((el) =>
+          el.getBoundingClientRect(),
+        );
+        if (input.length === 0) throw new Error('input modal tidak ditemukan');
+        return {
+          kiri: Math.min(...input.map((r) => r.left)) - kotak.left,
+          kanan: kotak.right - Math.max(...input.map((r) => r.right)),
+        };
+      });
+      assert.ok(ruangRing.kiri >= 4, `ruang ring kiri ${ruangRing.kiri}px < 4px`);
+      assert.ok(ruangRing.kanan >= 4, `ruang ring kanan ${ruangRing.kanan}px < 4px`);
       await modal.getByLabel('Kreditur / LPD', { exact: true }).fill('LPD Wizard E2E');
       await modal.getByLabel('Tanggal pencairan', { exact: true }).fill('2025-02-01');
       await modal.getByLabel('Pokok pinjaman (Rp)', { exact: true }).fill('1.000.000');
