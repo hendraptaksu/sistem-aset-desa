@@ -12,6 +12,7 @@ import { KartuUtangPinjaman } from './pinjaman/KartuUtangPinjaman.js';
 import { ModalPembatalan } from './pinjaman/ModalPembatalan.js';
 import { ModalHapusBerjalan } from './pinjaman/ModalHapusBerjalan.js';
 import { WizardPinjaman } from './pinjaman/WizardPinjaman.js';
+import { BayarAngsuranModal } from './pinjaman/BayarAngsuranModal.js';
 import { usePinjamanTab } from './pinjaman/usePinjamanTab.js';
 
 export { bolehIsiJadwalOtomatis, KontrolJadwalOtomatis } from './pinjaman/jadwal.js';
@@ -46,6 +47,24 @@ export function PinjamanTab() {
 
       <WizardPinjaman p={p} />
 
+      {p.bayar && (
+        <BayarAngsuranModal
+          bayar={p.bayar}
+          alasan={p.bayarAlasan}
+          perluKonfirmasi={p.bayarPerluKonfirmasi}
+          err={p.bayarErr}
+          busy={p.bayarBusy}
+          kasList={p.kasList}
+          onUbah={p.ubahBayar}
+          onAlasan={p.setBayarAlasan}
+          onAlasanSentuh={p.tandaiBayarTersentuh}
+          onPerluKonfirmasi={p.setBayarPerluKonfirmasi}
+          onErr={p.setBayarErr}
+          onSimpan={p.simpanBayar}
+          onTutup={p.tutupBayarMinta}
+        />
+      )}
+
       <DaftarPinjaman
         list={p.list}
         memuatDaftar={p.memuatDaftar}
@@ -59,28 +78,17 @@ export function PinjamanTab() {
         infoBayar={p.infoBayar}
         infoBatal={p.infoBatal}
         bayar={p.bayar}
-        bayarAlasan={p.bayarAlasan}
-        bayarPerluKonfirmasi={p.bayarPerluKonfirmasi}
-        bayarErr={p.bayarErr}
         bayarBusy={p.bayarBusy}
         batalBusy={p.batalBusy}
         hapusBerjalanBusy={p.hapusBerjalanBusy}
         sibukAksiDaftar={p.sibukAksiDaftar}
         mutasiPinjamanId={p.mutasiPinjamanId}
-        kasList={p.kasList}
         labelAkun={p.labelAkun}
         onToggleDetail={p.toggleDetail}
         onMulaiBayar={p.mulaiBayar}
         onPilihKartuHutang={p.pilihKartuHutang}
         onBukaPembatalan={p.bukaPembatalan}
         onBukaHapusBerjalan={p.bukaHapusBerjalan}
-        onUbahBayar={p.ubahBayar}
-        onBayarAlasan={p.setBayarAlasan}
-        onBayarAlasanSentuh={p.tandaiBayarTersentuh}
-        onBayarPerluKonfirmasi={p.setBayarPerluKonfirmasi}
-        onBayarErr={p.setBayarErr}
-        onSimpanBayar={p.simpanBayar}
-        onBatalBayar={p.batalBayar}
         onCatatBaru={p.bukaWizard}
       />
 
@@ -173,14 +181,15 @@ export function PinjamanTab() {
           onKonfirmasi={p.konfirmasiBayarTunda}
         />
       )}
-      {p.tutupDetailTunda && (
+      {p.tutupBayarTunda && (
         <KonfirmasiModal
           judul="Tutup form pembayaran?"
           deskripsi="Isian pembayaran angsuran yang belum disimpan akan hilang."
           labelYa="Ya, tutup"
           labelBatal="Kembali ke form"
-          onBatal={p.batalTutupDetail}
-          onKonfirmasi={p.konfirmasiTutupDetail}
+          sibuk={p.bayarBusy}
+          onBatal={p.batalTutupBayar}
+          onKonfirmasi={p.konfirmasiTutupBayar}
         />
       )}
       {p.targetPembatalan && (

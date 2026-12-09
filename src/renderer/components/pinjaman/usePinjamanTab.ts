@@ -113,7 +113,11 @@ export function usePinjamanTab() {
     pinjaman: Pinjaman;
     angsuran: PinjamanAngsuran;
   } | null>(null);
-  const [tutupDetailTunda, setTutupDetailTunda] = useState(false);
+  /**
+   * UI-PJ03: form bayar kini modal, bukan bagian dari detail. Penutupan modal
+   * yang masih berisi isian ditunda sampai operator mengonfirmasi.
+   */
+  const [tutupBayarTunda, setTutupBayarTunda] = useState(false);
   const [saldoAwalOpen, setSaldoAwalOpen] = useState(false);
   const mulaiTanpaSaldoAwalRef = useRef(false);
   const [targetPembatalan, setTargetPembatalan] = useState<TargetPembatalan | null>(null);
@@ -687,11 +691,8 @@ export function usePinjamanTab() {
 
   async function toggleDetail(id: string): Promise<void> {
     if (detailId === id) {
-      // Jangan sembunyikan form bayar yang sudah diedit tanpa konfirmasi.
-      if (bayarTersentuh) {
-        setTutupDetailTunda(true);
-        return;
-      }
+      // UI-PJ03: form bayar berada di modal terpisah, jadi menutup detail tidak
+      // lagi menyembunyikan isian pembayaran yang sudah diedit.
       setDetailId('');
       return;
     }
@@ -762,6 +763,7 @@ export function usePinjamanTab() {
     setBayarPerluKonfirmasi(false);
     setBayarErr(null);
     setBayarTersentuh(false);
+    setTutupBayarTunda(false);
     // UI-A24: pembatalan form bayar tidak boleh menghapus guard isian form
     // pinjaman utama yang belum disimpan; derivasi dirty yang memutuskan.
   }
@@ -869,6 +871,7 @@ export function usePinjamanTab() {
       setBayarAlasan('');
       setBayarPerluKonfirmasi(false);
       setBayarTersentuh(false);
+      setTutupBayarTunda(false);
       // UI-A24: dirty tidak direset manual di sini; form utama yang masih
       // berisi tetap terjaga oleh derivasi formBerisiData.
       await refresh();
@@ -1085,15 +1088,23 @@ export function usePinjamanTab() {
     isiFormBayar(tunda.pinjaman, tunda.angsuran);
   }
 
-  function batalTutupDetail(): void {
-    setTutupDetailTunda(false);
+  /** UI-PJ03: tutup modal bayar; isian yang sudah diubah minta konfirmasi. */
+  function tutupBayarMinta(): void {
+    if (bayarBusy) return;
+    if (bayarTersentuh) {
+      setTutupBayarTunda(true);
+      return;
+    }
+    batalBayar();
   }
 
-  function konfirmasiTutupDetail(): void {
-    setTutupDetailTunda(false);
-    setBayar(null);
-    setBayarTersentuh(false);
-    setDetailId('');
+  function batalTutupBayar(): void {
+    setTutupBayarTunda(false);
+  }
+
+  function konfirmasiTutupBayar(): void {
+    setTutupBayarTunda(false);
+    batalBayar();
   }
 
   function tutupPembatalan(): void {
@@ -1171,7 +1182,7 @@ export function usePinjamanTab() {
     bayarErr,
     bayarBusy,
     bayarTunda,
-    tutupDetailTunda,
+    tutupBayarTunda,
     saldoAwalOpen,
     targetPembatalan,
     alasanPembatalan,
@@ -1253,8 +1264,9 @@ export function usePinjamanTab() {
     batalKonfirmasiJadwalBesar,
     batalBayarTunda,
     konfirmasiBayarTunda,
-    batalTutupDetail,
-    konfirmasiTutupDetail,
+    tutupBayarMinta,
+    batalTutupBayar,
+    konfirmasiTutupBayar,
     tutupPembatalan,
     simpanPembatalanDariModal,
     tutupHapusBerjalan,

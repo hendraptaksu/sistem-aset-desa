@@ -1,20 +1,13 @@
 import { Fragment } from 'react';
-import type { Coa } from '../../../db/coa.js';
 import type { Pinjaman, PinjamanAngsuran, PinjamanBayar } from '../../../core/types.js';
 import { formatRp, formatTanggal } from '../../../utils/format.js';
-import { tanggalLokal } from '../../../utils/tanggal.js';
 import {
   alasanTombolNonaktif,
   Badge,
   Button,
   Card,
-  CurrencyInput,
   ErrorBox,
-  Field,
   InfoBox,
-  Select,
-  TextArea,
-  TextInput,
 } from '../ui.js';
 import {
   labelStatusAngsuran,
@@ -37,28 +30,17 @@ export type DaftarPinjamanProps = {
   infoBayar: string | null;
   infoBatal: string | null;
   bayar: FormBayar | null;
-  bayarAlasan: string;
-  bayarPerluKonfirmasi: boolean;
-  bayarErr: string | null;
   bayarBusy: boolean;
   batalBusy: boolean;
   hapusBerjalanBusy: boolean;
   sibukAksiDaftar: boolean;
   mutasiPinjamanId: string;
-  kasList: Coa[];
   labelAkun: (kode: string) => string;
   onToggleDetail: (id: string) => void;
   onMulaiBayar: (pinjaman: Pinjaman, angsuran: PinjamanAngsuran) => void;
   onPilihKartuHutang: (id: string) => void;
   onBukaPembatalan: (target: TargetPembatalan) => void;
   onBukaHapusBerjalan: (pinjaman: Pinjaman) => void;
-  onUbahBayar: (patch: Partial<FormBayar>) => void;
-  onBayarAlasan: (alasan: string) => void;
-  onBayarAlasanSentuh: () => void;
-  onBayarPerluKonfirmasi: (perlu: boolean) => void;
-  onBayarErr: (err: string | null) => void;
-  onSimpanBayar: (konfirmasi?: boolean) => void;
-  onBatalBayar: () => void;
   /** UI-PJ02: CTA di empty state membuka wizard catat pinjaman. */
   onCatatBaru: () => void;
 };
@@ -76,28 +58,17 @@ export function DaftarPinjaman({
   infoBayar,
   infoBatal,
   bayar,
-  bayarAlasan,
-  bayarPerluKonfirmasi,
-  bayarErr,
   bayarBusy,
   batalBusy,
   hapusBerjalanBusy,
   sibukAksiDaftar,
   mutasiPinjamanId,
-  kasList,
   labelAkun,
   onToggleDetail,
   onMulaiBayar,
   onPilihKartuHutang,
   onBukaPembatalan,
   onBukaHapusBerjalan,
-  onUbahBayar,
-  onBayarAlasan,
-  onBayarAlasanSentuh,
-  onBayarPerluKonfirmasi,
-  onBayarErr,
-  onSimpanBayar,
-  onBatalBayar,
   onCatatBaru,
 }: DaftarPinjamanProps) {
   return (
@@ -542,205 +513,6 @@ export function DaftarPinjaman({
                           </div>
                         </div>
 
-                        {bayar && bayar.pinjaman.id === p.id && (
-                          <div className="mt-4 rounded-xl border border-emerald-200 bg-white p-4">
-                            <div className="flex flex-wrap items-start justify-between gap-2">
-                              <div>
-                                <h3 className="font-bold">
-                                  Bayar angsuran ke-{bayar.angsuran.ke}
-                                </h3>
-                                <p className="mt-1 text-sm text-stone-600">
-                                  Form diisi dengan sisa pokok dan bunga. Anda
-                                  dapat membayar sebagian lalu melanjutkan nanti;
-                                  pokok tidak boleh melebihi sisa, dan bunga di atas
-                                  sisa memerlukan konfirmasi serta alasan.
-                                </p>
-                              </div>
-                              <Badge
-                                tone={
-                                  bayar.pokok + bayar.bunga + bayar.denda > 0
-                                    ? 'green'
-                                    : 'amber'
-                                }
-                              >
-                                Total {formatRp(bayar.pokok + bayar.bunga + bayar.denda)}
-                              </Badge>
-                            </div>
-
-                            <div className="mt-3 grid grid-cols-1 gap-3 md:grid-cols-3">
-                              <Field label="Tanggal bayar">
-                                <TextInput
-                                  type="date"
-                                  value={bayar.tanggal}
-                                  max={tanggalLokal()}
-                                  disabled={bayarBusy}
-                                  onChange={(e) =>
-                                    onUbahBayar({ tanggal: e.target.value })
-                                  }
-                                />
-                              </Field>
-                              <Field label="Akun kas / bank">
-                                <Select
-                                  value={bayar.akunKas}
-                                  disabled={bayarBusy}
-                                  onChange={(e) =>
-                                    onUbahBayar({ akunKas: e.target.value })
-                                  }
-                                >
-                                  {kasList.map((k) => (
-                                    <option key={k.kode} value={k.kode}>
-                                      {k.kode} — {k.nama}
-                                    </option>
-                                  ))}
-                                </Select>
-                              </Field>
-                              <Field label="Catatan (opsional)">
-                                <TextInput
-                                  value={bayar.catatan}
-                                  disabled={bayarBusy}
-                                  placeholder="cth: angsuran bulan ini"
-                                  onChange={(e) =>
-                                    onUbahBayar({ catatan: e.target.value })
-                                  }
-                                />
-                              </Field>
-                              <Field label="Pokok dibayar (Rp)">
-                                <CurrencyInput
-                                  value={bayar.pokok}
-                                  disabled={bayarBusy}
-                                  onChange={(n) => onUbahBayar({ pokok: n })}
-                                />
-                              </Field>
-                              <Field label="Bunga dibayar (Rp)">
-                                <CurrencyInput
-                                  value={bayar.bunga}
-                                  disabled={bayarBusy}
-                                  onChange={(n) => onUbahBayar({ bunga: n })}
-                                />
-                              </Field>
-                              <Field label="Denda (Rp, opsional)">
-                                <CurrencyInput
-                                  value={bayar.denda}
-                                  disabled={bayarBusy}
-                                  onChange={(n) => onUbahBayar({ denda: n })}
-                                />
-                              </Field>
-                            </div>
-
-                            <div className="mt-3 rounded-lg border border-stone-200 bg-stone-50 px-3 py-2 text-sm">
-                              <p>
-                                Sisa saat ini: pokok{' '}
-                                <b>{formatRp(sisaAngsuran(bayar.angsuran).sisaPokok)}</b>{' '}
-                                · bunga{' '}
-                                <b>{formatRp(sisaAngsuran(bayar.angsuran).sisaBunga)}</b>
-                              </p>
-                              <p className="mt-1">
-                                Rencana awal: pokok <b>{formatRp(bayar.angsuran.pokok)}</b>{' '}
-                                · bunga <b>{formatRp(bayar.angsuran.bunga)}</b>
-                              </p>
-                              <p className="mt-1">
-                                Jurnal otomatis: pokok, bunga, dan denda dibayar
-                                dari kas yang dipilih.
-                              </p>
-                              {bayar.bunga > sisaAngsuran(bayar.angsuran).sisaBunga && (
-                                <p className="mt-1 font-semibold text-amber-800">
-                                  Bunga melebihi sisa yang tercatat. Konfirmasi dengan
-                                  alasan diperlukan; jadwal tidak berubah.
-                                </p>
-                              )}
-                            </div>
-
-                            {(bayarPerluKonfirmasi ||
-                              bayar.bunga > sisaAngsuran(bayar.angsuran).sisaBunga) && (
-                              <div className="mt-3">
-                                <Field label="Alasan konfirmasi (wajib ≥ 5 karakter)">
-                                  <TextArea
-                                    value={bayarAlasan}
-                                    disabled={bayarBusy}
-                                    placeholder="cth: pembulatan sesuai kesepakatan LPD"
-                                    onChange={(e) => {
-                                      onBayarAlasan(e.target.value);
-                                      onBayarAlasanSentuh();
-                                    }}
-                                  />
-                                </Field>
-                              </div>
-                            )}
-
-                            {!bayarPerluKonfirmasi && <ErrorBox msg={bayarErr} />}
-
-                            {bayarPerluKonfirmasi && (
-                              <div className="mt-3 rounded-lg border border-amber-300 bg-amber-50 p-3 text-[15px] text-amber-900">
-                                <p className="font-semibold">Perlu konfirmasi</p>
-                                <p className="mt-1">{bayarErr}</p>
-                                <div className="mt-2 flex flex-wrap gap-2">
-                                  <Button
-                                    disabled={bayarBusy || bayarAlasan.trim().length < 5}
-                                    onClick={() => void onSimpanBayar(true)}
-                                  >
-                                    Ya, bayar dengan konfirmasi
-                                  </Button>
-                                  <Button
-                                    variant="ghost"
-                                    disabled={bayarBusy}
-                                    onClick={() => {
-                                      onBayarPerluKonfirmasi(false);
-                                      onBayarErr(null);
-                                    }}
-                                  >
-                                    Ubah isian
-                                  </Button>
-                                </div>
-                              </div>
-                            )}
-
-                            <div className="mt-3 flex flex-wrap items-center gap-3">
-                              <Button
-                                disabled={
-                                  bayarBusy ||
-                                  !bayar.akunKas ||
-                                  bayar.pokok + bayar.bunga + bayar.denda <= 0 ||
-                                  bayar.pokok > sisaAngsuran(bayar.angsuran).sisaPokok
-                                }
-                                title={alasanTombolNonaktif({
-                                  sibuk: bayarBusy,
-                                  alasan: !bayar.akunKas
-                                    ? 'Pilih akun kas/bank dulu.'
-                                    : bayar.pokok + bayar.bunga + bayar.denda <= 0
-                                      ? 'Isi pokok, bunga, atau denda yang dibayar (di atas nol).'
-                                      : bayar.pokok >
-                                          sisaAngsuran(bayar.angsuran).sisaPokok
-                                        ? `Pokok melebihi sisa pinjaman (${formatRp(sisaAngsuran(bayar.angsuran).sisaPokok)}); kurangi jumlah pokok.`
-                                        : null,
-                                })}
-                                onClick={() => void onSimpanBayar()}
-                              >
-                                {bayarBusy ? 'Menyimpan…' : 'Bayar Angsuran'}
-                              </Button>
-                              {/* UI-A13: kasus pokok > sisa paling sering
-                                  mengejutkan operator; tunjukkan alasannya. */}
-                              {bayar.pokok >
-                                sisaAngsuran(bayar.angsuran).sisaPokok && (
-                                <span className="text-sm font-semibold text-amber-800">
-                                  Pokok dibayar melebihi sisa pinjaman — kurangi
-                                  jumlah pokok.
-                                </span>
-                              )}
-                              <Button
-                                variant="ghost"
-                                disabled={bayarBusy}
-                                onClick={onBatalBayar}
-                              >
-                                Batal
-                              </Button>
-                              <span className="text-sm text-stone-500">
-                                Pembayaran dapat dicatat beberapa kali sampai pokok
-                                dan bunga angsuran lunas; setiap catatan membuat
-                                jurnal seimbang tersendiri.
-                              </span>
-                            </div>
-                          </div>
-                        )}
                       </td>
                     </tr>
                   )}
