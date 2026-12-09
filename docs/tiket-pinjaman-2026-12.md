@@ -14,7 +14,7 @@ T-PJ01/T-PJ02 masing-masing punya branch dari `dev`.
 | ID | Prioritas | Ringkasan | Branch | Usaha | Status |
 |----|-----------|-----------|--------|-------|--------|
 | T-PJ01 | P1 | Koreksi/batal pinjaman mode BERJALAN | `feat/pinjaman-koreksi-berjalan` | M | ✅ |
-| T-PJ02 | P2 | Cetak/ekspor Kartu Utang + Rekonsiliasi | `feat/pinjaman-cetak-kartu` | M | ⬜ |
+| T-PJ02 | P2 | Cetak/ekspor Kartu Utang + Rekonsiliasi | `feat/pinjaman-cetak-kartu` | M | ✅ |
 | T-PJ03 | P3 | Baris DIBATALKAN tidak direduksi opacity (ternary mati) | — | S | ⬜ |
 | T-PJ04 | P3 | Typo "sisa pokok sisa pokok" di Kartu Utang | — | S | ⬜ |
 | T-PJ05 | P3 | Tanggal bayar tanpa batas hari ini; label "Pokok awal" BERJALAN menyesatkan | — | S | ⬜ |
@@ -97,6 +97,11 @@ Status: ⬜ belum · 🔶 berjalan · ✅ selesai · ⛔ batal
     sama `laporanMutasiPinjaman`).
   - Rekonsiliasi ikut tercetak termasuk catatan "tidak mengoreksi otomatis".
   - Test: builder HTML (golden/properti sederhana) + regresi UI.
+- **Implementasi (2026-12-09):** `pinjamanMutasiToHtml` +
+  `rekonsiliasiPinjamanToHtml` di `workbooks.ts`; tombol Pratinjau Cetak /
+  Simpan PDF di kartu Rekonsiliasi dan Kartu Utang memakai
+  `PratinjauHtmlModal` + `file:save-pdf`. Kop dari pengaturan, fallback
+  `KOP_DEFAULT`. Sheet XLSX daftar pinjaman (opsional) belum dikerjakan.
 
 ---
 
