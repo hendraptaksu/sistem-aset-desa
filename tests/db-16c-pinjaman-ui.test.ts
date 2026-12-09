@@ -457,3 +457,31 @@ describe('T-PJ04 — caption kartu utang tidak dobel', () => {
     expect(teks).toContain('sisa pokok seluruh riwayat');
   });
 });
+
+describe('T-PJ05 — batas tanggal bayar dan label pokok awal berjalan', () => {
+  const UI = baca('src/renderer/components/PinjamanTab.tsx');
+
+  it('membatasi tanggal bayar angsuran ke hari ini lewat max', () => {
+    const mulai = UI.indexOf('label="Tanggal bayar"');
+    expect(mulai).toBeGreaterThanOrEqual(0);
+    const blok = UI.slice(mulai, UI.indexOf('</Field>', mulai));
+    expect(blok).toContain('type="date"');
+    expect(blok).toContain('max={tanggalLokal()}');
+    // Jatuh tempo jadwal adalah rencana, jadi tetap boleh tanggal masa depan.
+    const jatuhTempo = UI.indexOf('label="Jatuh tempo"');
+    expect(jatuhTempo).toBeGreaterThanOrEqual(0);
+    const blokJadwal = UI.slice(jatuhTempo, UI.indexOf('</Field>', jatuhTempo));
+    expect(blokJadwal).toContain('type="date"');
+    expect(blokJadwal).not.toContain('max=');
+  });
+
+  it('membedakan label pokok awal mode berjalan dengan anotasi teks', () => {
+    expect(UI).toContain('Pokok awal / sisa');
+    expect(UI).toContain('sisa awal, bukan pokok awal');
+    // Anotasi hanya dirender untuk pinjaman tanpa jurnal pencairan (BERJALAN),
+    // sehingga baris PENCAIRAN tetap membaca "Pokok awal" apa adanya.
+    const anotasi = UI.indexOf('sisa awal, bukan pokok awal');
+    const sebelum = UI.slice(Math.max(0, anotasi - 500), anotasi);
+    expect(sebelum).toContain('!p.jurnal_pencairan_id');
+  });
+});

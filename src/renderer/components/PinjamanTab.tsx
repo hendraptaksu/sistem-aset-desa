@@ -1714,7 +1714,11 @@ export function PinjamanTab() {
                 <th scope="col" className="py-2 pr-3">Tanggal mulai</th>
                 <th scope="col" className="py-2 pr-3">Kreditur / LPD</th>
                 <th scope="col" className="py-2 pr-3">Kas</th>
-                <th scope="col" className="py-2 pr-3 text-right">Pokok awal</th>
+                {/* T-PJ05: mode BERJALAN mengisi kolom ini dengan sisa awal,
+                    jadi header menyebut keduanya. */}
+                <th scope="col" className="py-2 pr-3 text-right">
+                  Pokok awal / sisa
+                </th>
                 <th scope="col" className="py-2 pr-3 text-right">Sisa awal</th>
                 <th scope="col" className="py-2 pr-3 text-right">Sisa pokok</th>
                 <th scope="col" className="py-2 pr-3">Sumber jurnal</th>
@@ -1783,6 +1787,14 @@ export function PinjamanTab() {
                       <td className="py-2 pr-3">{labelAkun(p.akun_kas)}</td>
                       <td className="py-2 pr-3 text-right whitespace-nowrap">
                         {formatRp(p.pokok_awal)}
+                        {/* T-PJ05: untuk mode BERJALAN, kolom ini berisi sisa
+                            awal (bukan pokok awal semula); beri anotasi teks
+                            agar tidak menyesatkan, bukan hanya warna. */}
+                        {!p.jurnal_pencairan_id && (
+                          <div className="text-helper font-normal text-stone-500">
+                            sisa awal, bukan pokok awal
+                          </div>
+                        )}
                       </td>
                       {/* "Sisa awal" pinjaman dibatalkan bukan angka yang masih
                           berlaku — tampilkan abu/netral agar tidak dibaca
@@ -2149,6 +2161,7 @@ export function PinjamanTab() {
                                   <TextInput
                                     type="date"
                                     value={bayar.tanggal}
+                                    max={tanggalLokal()}
                                     disabled={bayarBusy}
                                     onChange={(e) =>
                                       ubahBayar({ tanggal: e.target.value })
