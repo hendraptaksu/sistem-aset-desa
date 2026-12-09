@@ -1764,11 +1764,9 @@ export function PinjamanTab() {
                         (pola opacity seperti tabel laporan lain); badge
                         DIBATALKAN tetap terbaca. */}
                     <tr
-                      className={
-                        pinjamanBatal
-                          ? 'border-b align-top last:border-0'
-                          : 'border-b align-top last:border-0'
-                      }
+                      className={`border-b align-top last:border-0 ${
+                        pinjamanBatal ? 'opacity-60' : ''
+                      }`}
                     >
                       <td className="py-2 pr-3 whitespace-nowrap">
                         {formatTanggal(p.tanggal_mulai)}

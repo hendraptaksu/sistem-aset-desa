@@ -429,3 +429,20 @@ describe('DB-16c — validasi bentuk server', () => {
   });
 });
 
+describe('T-PJ03 — baris pinjaman dibatalkan', () => {
+  const UI = baca('src/renderer/components/PinjamanTab.tsx');
+
+  it('mereduksi opacity baris dibatalkan tanpa ternary cabang kembar', () => {
+    const mulai = UI.indexOf('pinjaman dibatalkan direduksi seluruh barisnya');
+    expect(mulai).toBeGreaterThanOrEqual(0);
+    const tag = UI.slice(mulai, UI.indexOf('>', UI.indexOf('<tr', mulai)) + 1);
+
+    expect(tag).toContain('pinjamanBatal');
+    expect(tag).toContain('opacity-60');
+    expect(tag).not.toMatch(
+      /\?\s*'border-b align-top last:border-0'\s*:\s*'border-b align-top last:border-0'/,
+    );
+    // Badge pembatalan tetap dirender pada baris yang direduksi.
+    expect(UI).toContain('<Badge tone="red">Dibatalkan</Badge>');
+  });
+});
