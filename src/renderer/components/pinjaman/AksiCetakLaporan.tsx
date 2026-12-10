@@ -6,7 +6,8 @@ import {
 } from '../../../features/export/workbooks.js';
 import { kopDariPengaturan, type KopOrganisasi } from '../../../core/pengaturan.js';
 import { pesanError } from '../../../utils/pesanError.js';
-import { Button, ErrorBox, InfoBox } from '../ui.js';
+import { Button, ErrorBox } from '../ui.js';
+import { Toast } from '../Toast.js';
 import { PratinjauHtmlModal } from '../PratinjauHtmlModal.js';
 
 /**
@@ -115,9 +116,11 @@ export function AksiCetakLaporan({
         </Button>
       </div>
       {info && (
-        <InfoBox className="text-sm">
-          <span className="break-all">{info}</span>
-        </InfoBox>
+        <Toast
+          pesan={info}
+          onTutup={() => setInfo(null)}
+          testId="cetak-laporan-toast"
+        />
       )}
       <ErrorBox msg={err} />
       {pratinjau !== null && (
