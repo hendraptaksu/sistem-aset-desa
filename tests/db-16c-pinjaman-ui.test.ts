@@ -24,6 +24,7 @@ import { postingJurnal } from '../src/db/posting.js';
 import { AKUN_MODAL } from '../src/db/coa.js';
 import { validasiBentukPinjamanSimpan } from '../src/main/validation.js';
 import type { JurnalBarisInput } from '../src/core/types.js';
+import { bacaPinjamanUi } from './helpers/pinjamanUi.js';
 
 const ROOT = fileURLToPath(new URL('../', import.meta.url));
 const baca = (path: string): string => readFileSync(join(ROOT, path), 'utf8');
@@ -271,7 +272,7 @@ describe('DB-16c — mode sudah berjalan', () => {
 describe('DB-16c — IPC, API, UI, dan menu', () => {
   const APP = baca('src/renderer/App.tsx');
   const TRANSAKSI = baca('src/renderer/components/TransaksiTab.tsx');
-  const UI = baca('src/renderer/components/PinjamanTab.tsx');
+  const UI = bacaPinjamanUi();
   const API = baca('src/renderer/lib/api.ts');
   const IPC = baca('src/main/ipc.ts');
   const SERVICE = baca('src/db/pinjaman.ts');
@@ -429,3 +430,59 @@ describe('DB-16c — validasi bentuk server', () => {
   });
 });
 
+describe('T-PJ03 — baris pinjaman dibatalkan', () => {
+  const UI = bacaPinjamanUi();
+
+  it('mereduksi opacity baris dibatalkan tanpa ternary cabang kembar', () => {
+    const mulai = UI.indexOf('pinjaman dibatalkan direduksi seluruh barisnya');
+    expect(mulai).toBeGreaterThanOrEqual(0);
+    const tag = UI.slice(mulai, UI.indexOf('>', UI.indexOf('<tr', mulai)) + 1);
+
+    expect(tag).toContain('pinjamanBatal');
+    expect(tag).toContain('opacity-60');
+    expect(tag).not.toMatch(
+      /\?\s*'border-b align-top last:border-0'\s*:\s*'border-b align-top last:border-0'/,
+    );
+    // Badge pembatalan tetap dirender pada baris yang direduksi.
+    expect(UI).toContain('<Badge tone="red">Dibatalkan</Badge>');
+  });
+});
+
+describe('T-PJ04 — caption kartu utang tidak dobel', () => {
+  const UI = bacaPinjamanUi();
+  // JSX memecah caption ke beberapa baris; rapikan spasi sebelum diperiksa.
+  const teks = UI.replace(/\s+/g, ' ');
+
+  it('menulis "sisa pokok seluruh riwayat" tanpa pengulangan "sisa pokok"', () => {
+    expect(teks).not.toContain('sisa pokok sisa pokok');
+    expect(teks).toContain('sisa pokok seluruh riwayat');
+  });
+});
+
+describe('T-PJ05 — batas tanggal bayar dan label pokok awal berjalan', () => {
+  const UI = bacaPinjamanUi();
+
+  it('membatasi tanggal bayar angsuran ke hari ini lewat max', () => {
+    const mulai = UI.indexOf('label="Tanggal bayar"');
+    expect(mulai).toBeGreaterThanOrEqual(0);
+    const blok = UI.slice(mulai, UI.indexOf('</Field>', mulai));
+    expect(blok).toContain('type="date"');
+    expect(blok).toContain('max={tanggalLokal()}');
+    // Jatuh tempo jadwal adalah rencana, jadi tetap boleh tanggal masa depan.
+    const jatuhTempo = UI.indexOf('label="Jatuh tempo"');
+    expect(jatuhTempo).toBeGreaterThanOrEqual(0);
+    const blokJadwal = UI.slice(jatuhTempo, UI.indexOf('</Field>', jatuhTempo));
+    expect(blokJadwal).toContain('type="date"');
+    expect(blokJadwal).not.toContain('max=');
+  });
+
+  it('membedakan label pokok awal mode berjalan dengan anotasi teks', () => {
+    expect(UI).toContain('Pokok awal / sisa');
+    expect(UI).toContain('sisa awal, bukan pokok awal');
+    // Anotasi hanya dirender untuk pinjaman tanpa jurnal pencairan (BERJALAN),
+    // sehingga baris PENCAIRAN tetap membaca "Pokok awal" apa adanya.
+    const anotasi = UI.indexOf('sisa awal, bukan pokok awal');
+    const sebelum = UI.slice(Math.max(0, anotasi - 500), anotasi);
+    expect(sebelum).toContain('!p.jurnal_pencairan_id');
+  });
+});

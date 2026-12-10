@@ -13,10 +13,10 @@ import {
   Card,
   ErrorBox,
   Field,
-  InfoBox,
   KonfirmasiModal,
   TextInput,
 } from './ui.js';
+import { Toast } from './Toast.js';
 import {
   PESAN_MUAT_GAGAL,
   PESAN_PROSES_GAGAL,
@@ -227,7 +227,9 @@ export function TutupTab() {
             )}
           </div>
         )}
-        {info && <InfoBox className="mb-2">{info}</InfoBox>}
+        {info && (
+          <Toast pesan={info} onTutup={() => setInfo(null)} testId="tutup-toast" />
+        )}
         {/* UI-A18: paragraf 4 konsep diringkas; detail "bukan jurnal penutup"
             dipindah ke blok bantuan agar tidak menjadi dinding teks. */}
         <p className="mb-3 mt-2 text-sm text-stone-600">

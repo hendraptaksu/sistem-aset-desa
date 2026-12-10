@@ -34,6 +34,7 @@ import { reverseJurnal } from '../src/db/reversal.js';
 import { validasiBentukPinjamanRekonsiliasi } from '../src/main/validation.js';
 import { formatRp } from '../src/utils/format.js';
 import type { JurnalBarisInput } from '../src/core/types.js';
+import { bacaPinjamanUi } from './helpers/pinjamanUi.js';
 
 const ROOT = fileURLToPath(new URL('../', import.meta.url));
 const baca = (path: string): string => readFileSync(join(ROOT, path), 'utf8');
@@ -680,7 +681,7 @@ describe('DB-16f — validasi, IPC, API, UI, dan dokumentasi', () => {
   const IPC = baca('src/main/ipc.ts');
   const VALIDATION = baca('src/main/validation.ts');
   const API = baca('src/renderer/lib/api.ts');
-  const UI = baca('src/renderer/components/PinjamanTab.tsx');
+  const UI = bacaPinjamanUi();
   const PANDUAN = baca('docs/panduan-pengguna.md');
   const SUMBER = baca('docs/skema.md');
 

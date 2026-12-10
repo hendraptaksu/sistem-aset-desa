@@ -1,6 +1,6 @@
 # Panduan Lokasi Data & Paket Portable
 
-**Versi aplikasi:** 2.0.0  
+**Versi aplikasi:** 2.1.0  
 **Tanggal dokumen:** 2026-11-09  
 **Untuk:** operator, akuntan pendamping, dan pengembang
 
@@ -68,7 +68,7 @@ sehingga seluruh data ikut pindah bila foldernya disalin:
 - Backup: `D:\Keuangan Pura Dalem Puri\backups`
 
 Nama file portable mengikuti `artifactName` di `package.json`, misalnya
-`Keuangan Pura Dalem Puri-2.0.0-portable.exe`.
+`Keuangan Pura Dalem Puri-2.1.0-portable.exe`.
 
 ### Hal penting tentang portable
 

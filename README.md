@@ -5,7 +5,7 @@ dicatat sebagai **jurnal double-entry** (debit = kredit), lalu seluruh saldo,
 laba, dan laporan dihitung ulang dari jurnal. Tidak ada server, cloud, atau
 angka turunan yang disimpan mati.
 
-- **Versi:** 2.0.0
+- **Versi:** 2.1.0
 - **Teknologi:** Electron + React + TypeScript + SQLite (`better-sqlite3`)
 - **Platform:** Windows (installer NSIS dan portable); dev juga bisa di macOS/Linux
 - **Data:** satu file `pura.db` per instalasi
@@ -28,7 +28,8 @@ angka turunan yang disimpan mati.
 ## Ringkasan
 
 - Input harian lewat form terpandu: **Terima Uang**, **Bayar**, **Pindah Dana**,
-  **Panjar**, **Catat Utang Usaha**, **Bayar Utang Usaha**, dan **Saldo Awal**.
+  **Panjar**, **Catat Utang Usaha**, **Bayar Utang Usaha**, **Catat Piutang**,
+  dan **Saldo Awal**.
 - **Daftar Akun** untuk menambah, mengubah nama, menonaktifkan, atau menghapus
   akun **Beban/Pendapatan** baru langsung dari aplikasi (tercatat di audit;
   akun langsung dipakai form dan laporan). Akun bawaan boleh dinonaktifkan untuk

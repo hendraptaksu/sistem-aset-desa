@@ -11,6 +11,7 @@ import type {
   Panjar,
   PanjarItem,
   Pinjaman,
+  PinjamanAngsuran,
   PinjamanBayar,
   RincianPembayaranPinjaman,
   TutupBuku,
@@ -625,6 +626,19 @@ export const api = {
       pinjaman: Pinjaman;
       jurnal: Jurnal;
     }>('pinjaman:batal', { id, alasan }, opsi),
+  /**
+   * T-PJ01: hapus permanen pinjaman mode BERJALAN yang belum tersentuh
+   * (tanpa pembayaran/jurnal). Snapshot lengkap disimpan di audit.
+   */
+  pinjamanHapusBerjalan: (id: string, alasan: string) =>
+    call<{
+      pinjaman_id: string;
+      snapshot: {
+        pinjaman: Pinjaman;
+        angsuran: PinjamanAngsuran[];
+        pembayaran: PinjamanBayar[];
+      };
+    }>('pinjaman:hapus', { id, alasan }),
   /** DB-16e: kartu utang / mutasi bulanan dari jurnal pembayaran tertaut. */
   pinjamanMutasi: (f: FilterMutasiPinjamanApi) =>
     call<MutasiPinjamanHasil>('pinjaman:mutasi', f),

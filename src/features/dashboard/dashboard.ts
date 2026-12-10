@@ -19,6 +19,7 @@ import {
 } from '../../core/pengaturan.js';
 import { formatTanggal } from '../../utils/format.js';
 import { tanggalLokal } from '../../utils/tanggal.js';
+import type { RingkasanPinjamanDashboard } from '../../db/pinjaman.js';
 import {
   labaRugi,
   namaAkun,
@@ -96,6 +97,11 @@ export type DashboardHasil = {
   jurnalTerakhir: DashboardJurnalTerakhir | null;
   /** Path backup otomatis terakhir; diisi main, bukan builder murni. */
   backupTerakhir?: string;
+  /**
+   * T-PJ06: ringkasan pinjaman LPD (outstanding + tunggakan). Diisi main dari
+   * adapter DB, bukan builder murni; pemanggil murni boleh membiarkannya kosong.
+   */
+  pinjaman?: RingkasanPinjamanDashboard;
 
   // ---- Field lama yang masih dipakai test/API lain (kompatibilitas) ----
   kasTunai: number;

@@ -1071,6 +1071,75 @@ export function getPinjaman(db: Database.Database, id: string): Pinjaman | null 
   return row ? lengkapiPinjaman(db, row) : null;
 }
 
+/** Satu angsuran pinjaman aktif yang sudah melewati jatuh tempo (T-PJ06). */
+export type AngsuranLewatDashboard = {
+  pinjaman_id: string;
+  kreditur: string;
+  ke: number;
+  jatuh_tempo: string;
+  pokok: number;
+  /** Sisa pokok angsuran turunan; sama dengan `pokok` bila belum dibayar. */
+  sisa_pokok?: number;
+};
+
+/** Ringkasan pinjaman LPD untuk kartu dashboard (T-PJ06). */
+export type RingkasanPinjamanDashboard = {
+  /** Jumlah pinjaman berstatus AKTIF; DIBATALKAN tidak dihitung. */
+  jumlah_aktif: number;
+  /** Total outstanding pinjaman aktif (turunan, bukan angka tersimpan). */
+  outstanding: number;
+  /** Angsuran aktif dengan jatuh tempo < `sekarang` dan status belum LUNAS. */
+  angsuran_lewat: AngsuranLewatDashboard[];
+  jumlah_angsuran_lewat: number;
+};
+
+/**
+ * Adapter DB untuk kartu dashboard pinjaman LPD (T-PJ06).
+ *
+ * Tidak menyimpan angka baru: seluruh nominal dibaca dari `listPinjaman` yang
+ * sudah menurunkan outstanding/status dari jurnal. Pinjaman DIBATALKAN tidak
+ * dihitung sama sekali (pinjaman maupun angsurannya). Jatuh tempo yang sama
+ * dengan `sekarang` belum dianggap lewat. Urutan stabil: tanggal, kreditur,
+ * lalu nomor angsuran.
+ */
+export function ringkasanPinjamanDashboard(
+  db: Database.Database,
+  opsi: { sekarang?: string } = {},
+): RingkasanPinjamanDashboard {
+  const sekarang = teks(opsi.sekarang) || tanggalLokal();
+  const aktif = listPinjaman(db).filter((p) => p.status !== 'DIBATALKAN');
+  const angsuranLewat: AngsuranLewatDashboard[] = [];
+  for (const pinjaman of aktif) {
+    for (const angsuran of pinjaman.angsuran ?? []) {
+      if (angsuran.status === 'LUNAS') continue;
+      if (angsuran.jatuh_tempo >= sekarang) continue;
+      angsuranLewat.push({
+        pinjaman_id: pinjaman.id,
+        kreditur: pinjaman.kreditur,
+        ke: angsuran.ke,
+        jatuh_tempo: angsuran.jatuh_tempo,
+        pokok: angsuran.pokok,
+        ...(angsuran.sisa_pokok !== undefined
+          ? { sisa_pokok: angsuran.sisa_pokok }
+          : {}),
+      });
+    }
+  }
+  angsuranLewat.sort(
+    (a, b) =>
+      a.jatuh_tempo.localeCompare(b.jatuh_tempo) ||
+      a.kreditur.localeCompare(b.kreditur) ||
+      a.ke - b.ke ||
+      a.pinjaman_id.localeCompare(b.pinjaman_id),
+  );
+  return {
+    jumlah_aktif: aktif.length,
+    outstanding: aktif.reduce((s, p) => s + (p.outstanding ?? 0), 0),
+    angsuran_lewat: angsuranLewat,
+    jumlah_angsuran_lewat: angsuranLewat.length,
+  };
+}
+
 /** Outstanding turunan; null bila pinjaman tidak ada. */
 export function hitungOutstandingPinjaman(
   db: Database.Database,
@@ -1892,6 +1961,112 @@ export function batalkanPinjaman(
   db: Database.Database, input: BatalCatatanPinjamanInput, opsi: OpsiBatalCatatanPinjaman = {},
 ): HasilPinjaman & { jurnal?: Jurnal } {
   return batalkanCatatanPinjaman(db, 'pencairan', input, opsi);
+}
+
+export type HapusPinjamanBerjalanInput = { id: string; alasan: string };
+
+/** Snapshot lengkap sebelum hard delete; disimpan di audit `PINJAMAN-HAPUS`. */
+export type SnapshotHapusPinjamanBerjalan = {
+  pinjaman: Pinjaman;
+  angsuran: PinjamanAngsuran[];
+  pembayaran: PinjamanBayar[];
+};
+
+export type HasilHapusPinjamanBerjalan = HasilPinjaman & {
+  snapshot?: SnapshotHapusPinjamanBerjalan;
+};
+
+/**
+ * T-PJ01 (opsi 1) — hapus aman pinjaman mode BERJALAN yang belum tersentuh.
+ *
+ * Hanya untuk membetulkan salah ketik saat input: pinjaman berjalan
+ * (`jurnal_pencairan_id` null) TIDAK boleh punya catatan pembayaran apa pun
+ * (termasuk yang sudah dibatalkan) dan tidak boleh punya jurnal tertaut.
+ * Catatan yang sudah punya jurnal wajib dikoreksi lewat pembatalan/reversal
+ * agar histori buku tetap utuh.
+ *
+ * Hard delete hanya menyentuh `pinjaman` + `pinjaman_angsuran` (FK cascade).
+ * Sebelum menghapus, snapshot pinjaman + seluruh angsuran + pembayaran
+ * ditulis ke audit `PINJAMAN-HAPUS` dalam transaksi yang sama sehingga
+ * penghapusan tetap dapat ditelusuri dan dibatalkan secara manual bila perlu.
+ */
+export function hapusPinjamanBerjalan(
+  db: Database.Database,
+  input: HapusPinjamanBerjalanInput,
+): HasilHapusPinjamanBerjalan {
+  try {
+    return db.transaction((): HasilHapusPinjamanBerjalan => {
+      const id = teks(input?.id);
+      const alasan = teks(input?.alasan);
+      if (!id) return gagal('ID pinjaman wajib diisi.');
+      if (alasan.length < 5)
+        return gagal('Alasan penghapusan wajib diisi minimal 5 karakter.');
+
+      const pinjaman = getPinjaman(db, id);
+      if (!pinjaman) return gagal('Pinjaman tidak ditemukan.');
+
+      if (teks(pinjaman.jurnal_pencairan_id))
+        return gagal(
+          'Pinjaman ini memiliki jurnal pencairan (mode PENCAIRAN). ' +
+            'Gunakan pembatalan/reversal pencairan, bukan hapus.',
+        );
+
+      // Pembayaran apa pun — aktif maupun sudah dibatalkan — mengunci hard
+      // delete karena jurnal dan riwayatnya tidak boleh hilang.
+      const pembayaran = daftarPembayaran(db, id);
+      if (pembayaran.length > 0)
+        return gagal(
+          'Pinjaman sudah memiliki catatan pembayaran/jurnal pembayaran tertaut, ' +
+            'termasuk yang sudah dibatalkan. Histori tidak bisa dihapus; ' +
+            'batalkan atau benahi catatan pembayaran lebih dulu.',
+        );
+
+      // Jaring pengaman terakhir: jangan sampai ada jurnal yang masih
+      // menunjuk pinjaman ini meski baris `pinjaman_bayar` tidak terbaca.
+      const jurnalTertaut = db
+        .prepare(
+          `SELECT id FROM jurnal WHERE id = ?
+           UNION
+           SELECT jurnal_id FROM pinjaman_bayar WHERE pinjaman_id = ?
+           LIMIT 1`,
+        )
+        .get(teks(pinjaman.jurnal_pencairan_id), id) as
+        | { id?: string }
+        | undefined;
+      if (jurnalTertaut)
+        return gagal(
+          'Masih ada jurnal tertaut ke pinjaman ini. ' +
+            'Gunakan pembatalan/reversal jurnal, bukan hapus pinjaman.',
+        );
+
+      const snapshot: SnapshotHapusPinjamanBerjalan = {
+        pinjaman,
+        angsuran: pinjaman.angsuran ?? [],
+        pembayaran,
+      };
+
+      const hapus = db.prepare('DELETE FROM pinjaman WHERE id = ?').run(id);
+      if (hapus.changes !== 1)
+        throw new Error('Baris pinjaman tidak terhapus tepat satu.');
+
+      catatAudit(db, {
+        aksi: `PINJAMAN-HAPUS ${id}`,
+        alasan,
+        lama: snapshot,
+        baru: { dihapus: true },
+        ref_type: 'pinjaman',
+        ref_id: id,
+      });
+
+      return { ...kosong, boleh: true, tersimpan: true, snapshot };
+    })();
+  } catch (e) {
+    return gagal(
+      `Penghapusan pinjaman gagal disimpan: ${
+        e instanceof Error ? e.message : String(e)
+      }`,
+    );
+  }
 }
 
 /** Alias DB-16d: pembayaran link-only memakai fungsi yang sama. */

@@ -29,6 +29,7 @@ import { saldoAkun } from '../src/core/reports.js';
 import { periodeMutasiPinjaman } from '../src/core/pinjamanMutasi.js';
 import { validasiBentukPinjamanMutasi } from '../src/main/validation.js';
 import type { JurnalBarisInput } from '../src/core/types.js';
+import { bacaPinjamanUi } from './helpers/pinjamanUi.js';
 
 const ROOT = fileURLToPath(new URL('../', import.meta.url));
 const baca = (path: string): string => readFileSync(join(ROOT, path), 'utf8');
@@ -527,7 +528,7 @@ describe('DB-16e — validasi, IPC, API, UI, dan dokumentasi', () => {
   const IPC = baca('src/main/ipc.ts');
   const VALIDATION = baca('src/main/validation.ts');
   const API = baca('src/renderer/lib/api.ts');
-  const UI = baca('src/renderer/components/PinjamanTab.tsx');
+  const UI = bacaPinjamanUi();
   const PANDUAN = baca('docs/panduan-pengguna.md');
 
   it('memvalidasi ID pinjaman, periode bulan, dan rentang tanggal', () => {

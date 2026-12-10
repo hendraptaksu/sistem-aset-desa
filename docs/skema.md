@@ -610,7 +610,7 @@ wajib aktif karena dipakai wizard/alur:
 |---|---|
 | `3000 MODAL` | baris penyeimbang otomatis Saldo Awal dan setoran modal |
 | `1040 UANG PANJAR` | akun wajib jurnal serah/close panjar |
-| `1050 PIUTANG` | akun data lama yang masih dibaca laporan/drill-down |
+| `1050 PIUTANG` | akun piutang (Catat Piutang dan Terima Uang) dan data lama yang masih dibaca laporan/drill-down |
 | `2050 HUTANG LAIN-LAIN` | akun pinjaman/utang yang dipakai alur utang dan modul pinjaman LPD |
 
 Daftar ini tepat empat akun (`AKUN_SISTEM_TIDAK_BOLEH_NONAKTIF` di `coa.ts`);

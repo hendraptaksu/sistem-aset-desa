@@ -133,8 +133,8 @@ export const AKUN_DENDA_PINJAMAN = '5050';
  * dinonaktifkan dari layar Daftar Akun:
  * - 3000 MODAL: baris penyeimbang otomatis Saldo Awal dan sumber setoran modal.
  * - 1040 UANG PANJAR: akun wajib jurnal serah/close panjar.
- * - 1050 PIUTANG: akun data lama yang masih dibaca laporan/drill-down
- *   (legacy read; alur input baru sudah dihapus DB-23a).
+ * - 1050 PIUTANG: akun Catat Piutang (D 1050 / K pendapatan) dan pelunasan
+ *   lewat form Terima Uang (D kas / K 1050), sekaligus membaca saldo data lama.
  * - 2050 HUTANG LAIN-LAIN: akun pinjaman/utang yang dipakai alur utang dan
  *   modul pinjaman LPD (DB-16).
  * - 2060 HUTANG USAHA: akun wajib alur utang usaha/pembelian kredit (AKT-20).

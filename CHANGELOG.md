@@ -2,7 +2,74 @@
 
 Semua perubahan penting pada proyek ini dicatat di file ini. Format mengikuti
 [Keep a Changelog](https://keepachangelog.com/id/1.1.0/). Versi aplikasi saat
-ini **2.0.0**, dirilis 2026-11-19.
+ini **2.1.0**, dirilis 2026-12-10.
+
+## [2.1.0] — 2026-12-10
+
+Rilis ini menambah **Catat Piutang**, menata ulang layar **Pinjaman LPD**
+(sub-tab + wizard/modal), memperluas **Dashboard**, dan mengganti feedback
+simpan/ekspor dengan **toast**. Tidak ada perubahan skema database
+(`SCHEMA_VERSION` tetap) maupun aturan posting jurnal.
+
+### Ditambahkan
+
+- **Catat Piutang dan pelunasan** (D 1050 / K akun pendapatan, default 4050):
+  form baru di tab Transaksi dan pintasan di Dashboard, serta sumber **Terima
+  Uang** `1050` untuk pelunasan piutang tanpa mengakui pendapatan lagi.
+  Jenis `PIUTANG` kini masuk jalur transaksi terpandu.
+- **Pinjaman LPD — sub-tab Ringkasan / Daftar / Laporan** (UI-PJ05–PJ07):
+  ringkasan KPI dan jatuh tempo terdekat dengan aksi cepat bayar; daftar
+  pinjaman dengan filter status/kreditur dan drill-down detail; laporan Kartu
+  Utang/Mutasi + jadwal vs realisasi dengan cetak PDF.
+- **Wizard modal Catat Pinjaman Baru** tiga langkah (data pinjaman → jadwal →
+  periksa) menggantikan form permanen di halaman utama (UI-PJ02).
+- **Modal bayar angsuran** dengan isian terisi otomatis, pembatasan tanggal
+  sampai hari ini, dan pratinjau sisa pokok (UI-PJ03, T-PJ05).
+- **Detail pinjaman drill-down** berisi riwayat bayar, jurnal, dan aksi
+  koreksi/pembatalan, menggantikan baris tabel yang memanjang (UI-PJ07).
+- **Rekonsiliasi sebagai modal baca-saja** yang dimuat saat dibuka (lazy load),
+  bukan ikut dimuat setiap tab dibuka (UI-PJ04).
+- **Hapus aman pinjaman berjalan yang belum tersentuh** (T-PJ01): hanya bila
+  belum ada pembayaran/jurnal, dengan alasan wajib dan audit `PINJAMAN-HAPUS`
+  berisi snapshot lengkap. Pinjaman yang sudah punya jurnal tetap dibatalkan
+  lewat reversal tertaut.
+- **Dashboard pinjaman** (T-PJ06): kartu outstanding pinjaman dan peringatan
+  angsuran yang jatuh tempo terlewat.
+- **Toast feedback** (auto-dismiss, bisa ditutup, timer berhenti saat kursor/
+  fokus berada di dalamnya) untuk konfirmasi simpan dan ekspor di seluruh tab,
+  termasuk tombol **Buka file** / **Tampilkan di folder**.
+- **Cetak Kartu Utang dan Rekonsiliasi** ke PDF langsung dari layar pinjaman
+  (T-PJ02), serta contoh laporan klien di `sampel-laporan/`.
+
+### Diubah
+
+- **PinjamanTab dipecah per seksi** (UI-PJ01): dari ±3.000 baris menjadi
+  komponen `RingkasanPinjaman`, `DaftarPinjaman`, `DetailPinjaman`,
+  `LaporanPinjaman`, modal-modal, dan hook `usePinjamanTab`. Daftar,
+  rekonsiliasi, dan mutasi tidak lagi dimuat bersamaan.
+- **Pemuatan data sesuai permintaan**: sub-tab dan modal hanya memuat data yang
+  dibutuhkan, sehingga layar pinjaman lebih ringan saat dibuka.
+- **Dokumentasi** pengguna, pemeriksaan, prinsip akuntansi, skema, dan panduan
+  portable diperbarui mengikuti alur baru.
+
+### Diperbaiki
+
+- **Ruang cincin fokus di badan modal** (UI-19): ring fokus 2px + offset 2px
+  tidak lagi terpotong di tepi kiri/kanan, termasuk pada input tanggal di kolom
+  paling tepi.
+- **Baris pinjaman dibatalkan** kini benar-benar direduksi opacity (ternary
+  mati pada T-PJ03).
+- **Typo caption** "sisa pokok sisa pokok" pada Kartu Utang (T-PJ04).
+- **Label "Pokok awal"** untuk pinjaman mode BERJALAN diganti agar tidak
+  menyesatkan (T-PJ05).
+
+### Verifikasi akhir
+
+- `npm run typecheck` lulus.
+- `npm test` lulus (seluruh suite).
+- `npm run build` lulus.
+- `node --test e2e/pinjaman.test.mjs` lulus.
+- Platform: diuji di **macOS**; **Windows tidak diuji** pada sesi ini.
 
 ## [2.0.0] — 2026-11-19
 

@@ -43,7 +43,6 @@ import {
   CurrencyInput,
   ErrorBox,
   Field,
-  InfoBox,
   KonfirmasiModal,
   LockModal,
   Modal,
@@ -51,6 +50,7 @@ import {
   Select,
   TextInput,
 } from './ui.js';
+import { Toast } from './Toast.js';
 import { SaldoAwalGuard } from './SaldoAwalGuard.js';
 import { PetunjukAkunKembar } from './PetunjukAkunKembar.js';
 import { ExportActions } from './ExportActions.js';
@@ -1412,7 +1412,7 @@ export function PanjarTab() {
         </p>
         <ErrorBox msg={err} />
         {info && (
-          <InfoBox className="mb-2">{info}</InfoBox>
+          <Toast pesan={info} onTutup={() => setInfo(null)} testId="panjar-toast" />
         )}
         <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
           <Field label="Tanggal panjar">
@@ -1550,8 +1550,11 @@ export function PanjarTab() {
         </div>
         <ErrorBox msg={errSaldoAwal} />
         {infoSaldoAwal && (
-          // UI-A26: margin disamakan dengan kotak info kartu lain (mb-2).
-          <InfoBox className="mb-2">{infoSaldoAwal}</InfoBox>
+          <Toast
+            pesan={infoSaldoAwal}
+            onTutup={() => setInfoSaldoAwal(null)}
+            testId="panjar-saldo-awal-toast"
+          />
         )}
         {errPembukaan ? (
           <div className="mt-3">
@@ -1662,12 +1665,16 @@ export function PanjarTab() {
         </div>
         <ErrorBox msg={errClose} />
         {infoClose && (
-          <InfoBox className="mb-2">{infoClose}</InfoBox>
+          <Toast pesan={infoClose} onTutup={() => setInfoClose(null)} testId="panjar-close-toast" />
         )}
         {/* UI-A11: hasil koreksi ditampilkan di seksi form PJ — layar sudah
             digulir ke sini setelah koreksi, jadi info muncul dekat aksinya. */}
         {infoKoreksi && (
-          <InfoBox className="mb-2">{infoKoreksi}</InfoBox>
+          <Toast
+            pesan={infoKoreksi}
+            onTutup={() => setInfoKoreksi(null)}
+            testId="panjar-koreksi-toast"
+          />
         )}
         <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
           <Field label="Panjar yang dipertanggungjawabkan">
@@ -1958,7 +1965,7 @@ export function PanjarTab() {
         </div>
         <ErrorBox msg={errBatal} />
         {infoBatal && (
-          <InfoBox className="mb-2">{infoBatal}</InfoBox>
+          <Toast pesan={infoBatal} onTutup={() => setInfoBatal(null)} testId="panjar-batal-toast" />
         )}
         {/* UI-A26: error koreksi cukup tampil di modal koreksi (dekat aksi);
             ErrorBox kedua di kartu ini dihapus agar pesan tidak tampil dobel. */}

@@ -746,7 +746,7 @@ describe('P0-10 — builder form terpandu (P1-1..P1-4)', () => {
     expect(() => buatJurnalTerimaUang({ ...terima, akunKas: '' })).toThrow(/Akun kas/);
     expect(() => buatJurnalTerimaUang({ ...terima, akunKas: '4005' })).toThrow(/kas\/bank/);
     expect(() => buatJurnalTerimaUang({ ...terima, akunLawan: '5000' })).toThrow(
-      /pendapatan atau 3000 MODAL/,
+      /pendapatan.*1050.*3000 MODAL/,
     );
     expect(() => buatJurnalTerimaUang({ ...terima, akunLawan: '9999' })).toThrow(/tidak dikenal/);
 

@@ -8,7 +8,8 @@ import {
 import { KOP_ORG_NAMA, workbookToBuffer } from '../../features/export/workbooks.js';
 import { kopDariPengaturan, type KopOrganisasi } from '../../core/pengaturan.js';
 import { api, strToB64, u8ToB64 } from '../lib/api.js';
-import { Button, ErrorBox, InfoBox } from './ui.js';
+import { Button, ErrorBox } from './ui.js';
+import { Toast } from './Toast.js';
 import { PratinjauCetakModal } from './PratinjauCetakModal.js';
 import { pesanError } from '../../utils/pesanError.js';
 
@@ -220,31 +221,32 @@ export function ExportActions({
         )}
       </div>
       {info && (
-        <InfoBox className="text-sm">
-          <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-            <span className="break-all">{info.pesan}</span>
-            {info.path && (
-              <>
-                <Button
-                  variant="ghost"
-                  className="px-3 py-1"
-                  disabled={bukaSibuk !== null}
-                  onClick={() => void bukaHasil('file')}
-                >
-                  {bukaSibuk === 'file' ? 'Membuka…' : 'Buka file'}
-                </Button>
-                <Button
-                  variant="ghost"
-                  className="px-3 py-1"
-                  disabled={bukaSibuk !== null}
-                  onClick={() => void bukaHasil('folder')}
-                >
-                  {bukaSibuk === 'folder' ? 'Membuka…' : 'Tampilkan di folder'}
-                </Button>
-              </>
-            )}
-          </div>
-        </InfoBox>
+        <Toast
+          pesan={info.pesan}
+          onTutup={() => setInfo(null)}
+          testId="export-toast"
+        >
+          {info.path && (
+            <>
+              <Button
+                variant="ghost"
+                className="px-3 py-1"
+                disabled={bukaSibuk !== null}
+                onClick={() => void bukaHasil('file')}
+              >
+                {bukaSibuk === 'file' ? 'Membuka…' : 'Buka file'}
+              </Button>
+              <Button
+                variant="ghost"
+                className="px-3 py-1"
+                disabled={bukaSibuk !== null}
+                onClick={() => void bukaHasil('folder')}
+              >
+                {bukaSibuk === 'folder' ? 'Membuka…' : 'Tampilkan di folder'}
+              </Button>
+            </>
+          )}
+        </Toast>
       )}
       <ErrorBox msg={err} />
 

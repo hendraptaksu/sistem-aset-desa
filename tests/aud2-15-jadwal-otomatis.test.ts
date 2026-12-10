@@ -8,7 +8,6 @@
 // - Input bunga rencana + tombol generator hanya aktif saat target > 0 dan
 //   tenor bulat >= 1, serta terpasang di form Pinjaman LPD.
 
-import { readFileSync } from 'node:fs';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
@@ -19,11 +18,9 @@ import {
 import { openDb } from '../src/db/database.js';
 import { buatPinjaman } from '../src/db/pinjaman.js';
 import { formatRp } from '../src/utils/format.js';
-import {
-  KontrolJadwalOtomatis,
-  PinjamanTab,
-  bolehIsiJadwalOtomatis,
-} from '../src/renderer/components/PinjamanTab.js';
+import { bacaPinjamanUi } from './helpers/pinjamanUi.js';
+import { KontrolJadwalOtomatis, bolehIsiJadwalOtomatis } from '../src/renderer/components/PinjamanTab.js';
+import { LangkahJadwal } from '../src/renderer/components/pinjaman/LangkahJadwal.js';
 
 const RP = (rupiah: number): number => rupiah * 100;
 const TARGET = RP(10_000_000);
@@ -280,7 +277,26 @@ describe('AUD2-15 — kontrol UI generator jadwal', () => {
   });
 
   it('terpasang di bagian Jadwal angsuran pada form Pinjaman LPD', () => {
-    const html = renderToStaticMarkup(createElement(PinjamanTab));
+    const html = renderToStaticMarkup(
+      createElement(LangkahJadwal, {
+        mode: 'PENCAIRAN',
+        targetPokok: TARGET,
+        totalPokokJadwal: TARGET,
+        cocokPokok: true,
+        tenor: '3',
+        bungaRencana: 0,
+        busy: false,
+        jadwal: [
+          { ke: 1, jatuh_tempo: '2025-02-01', pokok: TARGET, bunga: 0, catatan: '' },
+        ],
+        infoJadwal: null,
+        onBungaRencana: () => undefined,
+        onMintaIsiJadwal: () => undefined,
+        onUbahJadwal: () => undefined,
+        onTambahJadwal: () => undefined,
+        onHapusJadwal: () => undefined,
+      }),
+    );
     expect(html).toContain('Jadwal angsuran (input manual)');
     expect(html).toContain('Bunga rencana per bulan (Rp)');
     expect(html).toContain('Isi Jadwal Otomatis dari Tenor');
@@ -288,10 +304,7 @@ describe('AUD2-15 — kontrol UI generator jadwal', () => {
   });
 
   it('menyambungkan generator ke state jadwal dan validasi total pokok', () => {
-    const ui = readFileSync(
-      new URL('../src/renderer/components/PinjamanTab.tsx', import.meta.url),
-      'utf8',
-    );
+    const ui = bacaPinjamanUi();
     expect(ui).toContain('buatJadwalAngsuranOtomatis');
     expect(ui).toContain('setJadwal(');
     expect(ui).toContain('cocokPokok');
@@ -321,10 +334,7 @@ describe('UI-A25 — batas dan konfirmasi generator jadwal', () => {
   });
 
   it('menyambungkan konfirmasi tenor besar dan info sukses ke form', () => {
-    const ui = readFileSync(
-      new URL('../src/renderer/components/PinjamanTab.tsx', import.meta.url),
-      'utf8',
-    );
+    const ui = bacaPinjamanUi();
     expect(ui).toContain(
       'Jadwal angsuran akan dibuat sebanyak ${Number(tenor)} baris. Periksa kembali sebelum melanjutkan.',
     );

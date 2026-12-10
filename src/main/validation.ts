@@ -659,6 +659,28 @@ export function validasiBentukPembatalanPinjaman(
   return { ok: true, input: { id: id.nilai, alasan: alasan.nilai } };
 }
 
+export type BentukHapusPinjamanBerjalan = { id: string; alasan: string };
+
+/**
+ * T-PJ01: normalisasi input `pinjaman:hapus` (hard delete pinjaman berjalan).
+ * Alasan wajib agar penghapusan tetap dapat diaudit.
+ */
+export function validasiBentukHapusPinjamanBerjalan(
+  nilai: unknown,
+): HasilBentuk<BentukHapusPinjamanBerjalan> {
+  if (!objek(nilai))
+    return { ok: false, error: 'Data penghapusan pinjaman tidak lengkap.' };
+  const id = teksOpsional(nilai.id, 'ID pinjaman', 200);
+  if (!id.ok) return id;
+  if (!id.nilai)
+    return { ok: false, error: 'Pinjaman yang dihapus wajib dipilih.' };
+  const alasan = teksOpsional(nilai.alasan, 'Alasan penghapusan', 1000);
+  if (!alasan.ok) return alasan;
+  if (alasan.nilai.length < 5)
+    return { ok: false, error: 'Alasan penghapusan wajib diisi minimal 5 karakter.' };
+  return { ok: true, input: { id: id.nilai, alasan: alasan.nilai } };
+}
+
 // ---------------------------------------------------------------------------
 // Bentuk filter kartu hutang / mutasi pinjaman LPD (DB-16e)
 // ---------------------------------------------------------------------------
@@ -792,12 +814,12 @@ export const JENIS_TRANSAKSI_TERPANDU: readonly JurnalJenis[] = [
   'BAYAR',
   'TRANSFER',
   'HUTANG',
+  'PIUTANG',
 ];
 
 const JALUR_JENIS_JURNAL: Partial<Record<JurnalJenis, string>> = {
   PANJAR: 'menu Buku Panjar',
-  PIUTANG:
-    'koreksi data lama oleh akuntan pendamping; alur input piutang sudah dihapus',
+  PIUTANG: 'form Transaksi terpandu (Catat Piutang)',
   HUTANG: 'form Transaksi terpandu (Catat/Bayar Utang Usaha)',
   TERIMA: 'form Transaksi terpandu (Terima Uang)',
   BAYAR: 'form Transaksi terpandu (Bayar/Beban)',

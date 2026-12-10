@@ -1,6 +1,6 @@
 # Panduan Pemeriksaan — Keuangan Pura Dalem Puri
 
-**Versi aplikasi:** 2.0.0  
+**Versi aplikasi:** 2.1.0  
 **Tanggal dokumen:** 2026-11-09  
 **Untuk:** akuntan pendamping/pemeriksa
 
@@ -69,9 +69,11 @@ menu Koreksi; aplikasi menolak jenis itu dari jalur Jurnal Umum.
     hanya boleh memakai `2060` untuk koreksi akuntan; `1040` dan `2050` adalah
     akun kontrol subledger dan ditolak di Jurnal Umum — gunakan menu **Buku
     Panjar**/**Pinjaman LPD** atau Wizard Koreksi Saldo Awal.
-  - `1050 PIUTANG LAIN LAIN` hanya untuk **data lama**. Alur input piutang sudah
-    dihapus; jangan membuat jurnal 1050 baru. Koreksi saldo lama hanya lewat
-    Jurnal Umum akuntan pendamping.
+  - `1050 PIUTANG LAIN LAIN` dipakai untuk piutang: **Catat Piutang**
+    (D 1050 / K pendapatan) saat pendapatan belum dibayar, lalu **Terima Uang**
+    dengan sumber `1050` (D kas / K 1050) saat pelunasan. Pelunasan tidak boleh
+    mengakui pendapatan lagi. Koreksi saldo lama hanya lewat Jurnal Umum
+    akuntan pendamping.
 - **Dokumen bukti** transaksi material disimpan di arsip fisik; aplikasi tidak
   menyimpan foto/PDF bukti.
 
@@ -109,8 +111,10 @@ Akun yang paling sering diperiksa:
   daftar pihak. Pembayaran `2060` masuk Arus Kas Operasi; `2050` tetap
   Pendanaan. Saldo utang usaha lama yang masih di `2050` juga tetap Pendanaan
   sampai direklasifikasi lewat jurnal yang diaudit.
-- `1050 PIUTANG LAIN-LAIN` hanya dibaca untuk data lama; tidak ada lagi form
-  input piutang. Saldo 1050 lama tetap muncul di Buku Besar/Neraca/Arus Kas.
+- `1050 PIUTANG LAIN-LAIN` — saldo piutang. Piutang baru dicatat lewat form
+  **Catat Piutang** (D 1050 / K pendapatan); pelunasan lewat **Terima Uang**
+  (D kas / K 1050) dan tidak menambah pendapatan. Saldo `1050` muncul di Buku
+  Besar/Neraca/Arus Kas.
 - `3000 MODAL` — hanya berubah karena setoran/penarikan modal atau Saldo Awal.
 - `3001 SALDO KUMULATIF` dan `3002 SALDO BERJALAN` — akun **legacy** yang hanya
   ditampilkan untuk membaca data lama. Keduanya **tidak dapat diposting** lewat

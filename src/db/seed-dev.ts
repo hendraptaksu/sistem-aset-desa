@@ -69,7 +69,7 @@ const kredit = (akun_kode: string, nominalSen: number, keterangan = ''): JurnalB
  * Isi DB kosong dengan jurnal dummy yang selalu seimbang:
  * saldo awal/modal, pendapatan, beban, transfer, hutang,
  * serta panjar open + close selama Januari–Juni 2026. Tidak membuat piutang
- * 1050 baru (DB-23a).
+ * 1050 baru agar data contoh tetap sederhana.
  *
  * Return jumlah jurnal yang dimasukkan, atau 0 bila `jurnal` sudah berisi.
  */

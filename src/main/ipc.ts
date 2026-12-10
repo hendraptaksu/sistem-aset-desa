@@ -60,9 +60,11 @@ import {
   batalkanPembayaranPinjaman,
   batalkanPinjaman,
   getPinjaman,
+  hapusPinjamanBerjalan,
   listPinjamanBayar,
   laporanMutasiPinjaman,
   listPinjaman,
+  ringkasanPinjamanDashboard,
   simpanPinjamanLpd,
 } from '../db/pinjaman.js';
 import {
@@ -127,6 +129,7 @@ import {
   validasiBentukPengaturanPembukuan,
   validasiBentukPinjamanBayar,
   validasiBentukPembatalanPinjaman,
+  validasiBentukHapusPinjamanBerjalan,
   validasiBentukPinjamanMutasi,
   validasiBentukPinjamanRekonsiliasi,
   validasiBentukPinjamanSimpan,
@@ -719,20 +722,27 @@ export function registerIpc(deps: IpcDeps): void {
         (opsi as { konfirmasiPeringatan?: unknown }).konfirmasiPeringatan === true;
       const konfirmasiTanpaSaldoAwal = bacaKonfirmasiTanpaSaldoAwal(opsi);
 
-      // DB-23a/DB-23b: akun 1050 hanya dipertahankan untuk data lama. Jurnal
-      // baru yang menyentuhnya minta konfirmasi (bukan error) agar tidak menjadi
-      // pintu input piutang. Peringatan ini hanya untuk 1050; akun 2050/2060
-      // kini dipakai form utang sederhana tanpa master pihak.
-      // Hanya dicek saat belum dikonfirmasi dan tidak ada error lain, sehingga
-      // pesan validasi asli tetap diutamakan.
-      const peringatanAkunLama = bentuk.input.baris.some(
-        (b) => String(b.akun_kode ?? '').trim() === AKUN_PIUTANG,
-      )
-        ? [
-            'Jurnal memakai akun 1050 PIUTANG LAIN LAIN yang hanya dipertahankan ' +
-              'untuk data lama; alur piutang sudah dihapus.',
-          ]
-        : [];
+      // DB-23a/DB-23b: akun 1050 kini dipakai jalur resmi — Catat Piutang
+      // (D 1050 / K pendapatan) dan Terima Uang untuk pelunasan (D kas /
+      // K 1050). Jurnal manual yang menyentuh 1050 tetap minta konfirmasi
+      // (bukan error) agar tidak menjadi pintu input piutang di luar form.
+      // Peringatan hanya untuk 1050; akun 2050/2060 dipakai form utang
+      // sederhana tanpa master pihak. Dicek hanya saat belum dikonfirmasi dan
+      // tidak ada error lain, sehingga pesan validasi asli tetap diutamakan.
+      const jenisTransaksi = String(bentuk.input.header?.jenis ?? '').trim();
+      const jalurPiutangResmi =
+        jenisTransaksi === 'TERIMA' || jenisTransaksi === 'PIUTANG';
+      const peringatanAkunLama =
+        !jalurPiutangResmi &&
+        bentuk.input.baris.some(
+          (b) => String(b.akun_kode ?? '').trim() === AKUN_PIUTANG,
+        )
+          ? [
+              'Jurnal manual memakai akun 1050 PIUTANG LAIN LAIN. Gunakan form ' +
+                'Catat Piutang untuk piutang baru atau Terima Uang untuk pelunasan; ' +
+                'akun ini di Jurnal Umum hanya untuk koreksi data lama.',
+            ]
+          : [];
       if (!konfirmasiPeringatan && peringatanAkunLama.length > 0) {
         const validasi = validasiJurnalDb(deps.db(), bentuk.input);
         if (validasi.errors.length === 0) {
@@ -1496,6 +1506,32 @@ export function registerIpc(deps: IpcDeps): void {
     }
   });
 
+  // T-PJ01: hapus aman pinjaman mode BERJALAN yang belum tersentuh. Guard
+  // lengkap (tanpa pembayaran/jurnal) tetap di DB layer; IPC hanya
+  // menormalkan bentuk input dan meneruskan alasan audit.
+  daftarkan('pinjaman:hapus', (_e, input: unknown) => {
+    try {
+      const k = perluBuka();
+      if (k) return fail(k);
+      const bentuk = validasiBentukHapusPinjamanBerjalan(input);
+      if (!bentuk.ok) return fail(bentuk.error);
+      const hasil = hapusPinjamanBerjalan(deps.db(), bentuk.input);
+      if (!hasil.tersimpan || !hasil.snapshot) {
+        const pesan =
+          pesanValidasi(hasil.errors) ||
+          pesanValidasi(hasil.peringatan) ||
+          'Pinjaman gagal dihapus.';
+        return fail(pesan);
+      }
+      return ok({
+        pinjaman_id: bentuk.input.id,
+        snapshot: hasil.snapshot,
+      });
+    } catch (e) {
+      return fail(pesanError(e, GAGAL_PINJAMAN));
+    }
+  });
+
   daftarkan('pinjaman:mutasi', (_e, input: unknown) => {
     try {
       const k = perluBuka();
@@ -1735,7 +1771,15 @@ export function registerIpc(deps: IpcDeps): void {
         },
       );
       const dirBackup = deps.lokasiData().backupsDir;
-      return ok(denganBackupTerakhir(d, lastAutoBackup(dirBackup)));
+      // T-PJ06: outstanding + tunggakan pinjaman diturunkan dari DB saat
+      // membaca; builder murni tetap tidak menyentuh DB.
+      const denganPinjaman = {
+        ...d,
+        pinjaman: ringkasanPinjamanDashboard(deps.db(), {
+          sekarang: tanggalSekarang(),
+        }),
+      };
+      return ok(denganBackupTerakhir(denganPinjaman, lastAutoBackup(dirBackup)));
     } catch (e) {
       return fail(pesanError(e, GAGAL_MUAT));
     }
