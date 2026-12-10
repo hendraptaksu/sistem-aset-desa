@@ -34,6 +34,7 @@ import {
   RING_FOKUS,
   TextInput,
 } from './ui.js';
+import { Toast } from './Toast.js';
 import { DetailJurnalModal } from './DetailJurnalModal.js';
 import { LABEL_JENIS } from '../lib/tampilanLaporan.js';
 import { FormTransaksiTerpandu, type JenisFormTransaksi } from './TransaksiForm.js';
@@ -231,6 +232,7 @@ export function TransaksiTerakhirCard({
   memuat,
   err,
   info,
+  onTutupInfo = () => undefined,
   onLihat,
   onBatalkan,
 }: {
@@ -238,6 +240,7 @@ export function TransaksiTerakhirCard({
   memuat: boolean;
   err: string | null;
   info: string | null;
+  onTutupInfo?: () => void;
   onLihat: (jurnal: JurnalLengkap) => void;
   onBatalkan: (jurnal: JurnalLengkap) => void;
 }) {
@@ -254,7 +257,7 @@ export function TransaksiTerakhirCard({
       </div>
 
       {info && (
-        <InfoBox className="mt-3 text-[15px]">{info}</InfoBox>
+        <Toast pesan={info} onTutup={onTutupInfo} testId="transaksi-jurnal-toast" />
       )}
       {err && (
         <div className="mt-3">
@@ -701,6 +704,7 @@ export function TransaksiTab({
         memuat={memuatJurnal}
         err={errJurnal}
         info={infoJurnal}
+        onTutupInfo={() => setInfoJurnal(null)}
         onLihat={setDetailJurnal}
         onBatalkan={setBatalJurnal}
       />

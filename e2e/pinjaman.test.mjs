@@ -256,7 +256,7 @@ test('bendahara mencatat pencairan baru lewat wizard tiga langkah',
         .getByText('LPD Wizard E2E', { exact: true })
         .waitFor();
 
-      // Hasil sukses tampil sebagai InfoBox di halaman, bukan hanya di modal.
+      // Hasil sukses tampil sebagai toast di halaman, bukan hanya di modal.
       const info = page.getByTestId('info-pinjaman');
       await info.waitFor();
       assert.match(await info.innerText(), /LPD Wizard E2E/);
@@ -466,7 +466,7 @@ test('bendahara membayar angsuran langsung dari Ringkasan dengan isian terisi',
 
       // Buka lagi dan simpan sungguhan: ringkasan harus berubah, bukan hanya
       // modal terbuka. Modal tertutup setelah simpan dan hasil tampil sebagai
-      // InfoBox di Ringkasan.
+      // toast di Ringkasan.
       await page.getByRole('button', { name: 'Bayar', exact: true }).click();
       await modal.waitFor();
       await modal.getByRole('button', { name: 'Bayar Angsuran', exact: true }).click();

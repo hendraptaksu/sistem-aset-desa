@@ -1,6 +1,7 @@
 import type { Pinjaman, PinjamanAngsuran, PinjamanBayar } from '../../../core/types.js';
 import { formatRp, formatTanggal } from '../../../utils/format.js';
-import { Badge, Button, Card, ErrorBox, InfoBox } from '../ui.js';
+import { Badge, Button, Card, ErrorBox } from '../ui.js';
+import { Toast } from '../Toast.js';
 import {
   labelStatusAngsuran,
   pinjamanDibatalkan,
@@ -17,6 +18,7 @@ export type DetailPinjamanProps = {
   memuatDetail: boolean;
   errDetail: string | null;
   infoBatal: string | null;
+  onTutupInfoBatal: () => void;
   bayar: FormBayar | null;
   bayarBusy: boolean;
   batalBusy: boolean;
@@ -45,6 +47,7 @@ export function DetailPinjaman({
   memuatDetail,
   errDetail,
   infoBatal,
+  onTutupInfoBatal,
   bayar,
   bayarBusy,
   batalBusy,
@@ -88,7 +91,13 @@ export function DetailPinjaman({
       </div>
 
       <ErrorBox msg={errDetail} />
-      {infoBatal && <InfoBox className="mb-3">{infoBatal}</InfoBox>}
+      {infoBatal && (
+        <Toast
+          pesan={infoBatal}
+          onTutup={onTutupInfoBatal}
+          testId="pinjaman-batal-toast"
+        />
+      )}
 
       {!p ? (
         <p className="py-4 text-stone-500">

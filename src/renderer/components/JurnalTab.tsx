@@ -34,13 +34,13 @@ import {
   CurrencyInput,
   ErrorBox,
   Field,
-  InfoBox,
   KonfirmasiModal,
   Modal,
   Select,
   TextInput,
 } from './ui.js';
 import { ExportActions } from './ExportActions.js';
+import { Toast } from './Toast.js';
 import { DetailJurnalModal } from './DetailJurnalModal.js';
 import { JurnalUmumEditor } from './JurnalUmumEditor.js';
 import { PratinjauCetakModal } from './PratinjauCetakModal.js';
@@ -374,7 +374,7 @@ export function JurnalTab({
       <Card>
         <ErrorBox msg={err} />
         {info && (
-          <InfoBox className="mb-2">{info}</InfoBox>
+          <Toast pesan={info} onTutup={() => setInfo(null)} testId="jurnal-toast" />
         )}
         {/* UI-11: 2×2 di layar sempit, 5 kolom di >=1280 dengan search 2 kolom. */}
         <div className="mb-3 grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-5">

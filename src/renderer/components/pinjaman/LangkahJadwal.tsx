@@ -5,9 +5,9 @@ import {
   Button,
   CurrencyInput,
   Field,
-  InfoBox,
   TextInput,
 } from '../ui.js';
+import { Toast } from '../Toast.js';
 import type { BarisJadwal } from './bantuan.js';
 import { KontrolJadwalOtomatis } from './jadwal.js';
 
@@ -22,6 +22,7 @@ export function LangkahJadwal({
   busy,
   jadwal,
   infoJadwal,
+  onTutupInfoJadwal = () => undefined,
   onBungaRencana,
   onMintaIsiJadwal,
   onUbahJadwal,
@@ -37,6 +38,7 @@ export function LangkahJadwal({
   busy: boolean;
   jadwal: BarisJadwal[];
   infoJadwal: string | null;
+  onTutupInfoJadwal?: () => void;
   onBungaRencana: (nominal: number) => void;
   onMintaIsiJadwal: () => void;
   onUbahJadwal: (i: number, patch: Partial<BarisJadwal>) => void;
@@ -62,7 +64,13 @@ export function LangkahJadwal({
         onIsi={onMintaIsiJadwal}
       />
 
-      {infoJadwal && <InfoBox className="mt-3">{infoJadwal}</InfoBox>}
+      {infoJadwal && (
+        <Toast
+          pesan={infoJadwal}
+          onTutup={onTutupInfoJadwal}
+          testId="jadwal-toast"
+        />
+      )}
 
       <div className="mt-3 space-y-2">
         {jadwal.map((row, i) => (

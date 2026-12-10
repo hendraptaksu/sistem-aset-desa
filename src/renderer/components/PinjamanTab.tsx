@@ -4,7 +4,6 @@ import {
   ALASAN_SIBUK,
   Badge,
   Button,
-  InfoBox,
   KonfirmasiModal,
   PeringatanModal,
   SubTabs,
@@ -26,6 +25,7 @@ import { ModalHapusBerjalan } from './pinjaman/ModalHapusBerjalan.js';
 import { WizardPinjaman } from './pinjaman/WizardPinjaman.js';
 import { BayarAngsuranModal } from './pinjaman/BayarAngsuranModal.js';
 import { usePinjamanTab } from './pinjaman/usePinjamanTab.js';
+import { Toast } from './Toast.js';
 
 export { bolehIsiJadwalOtomatis, KontrolJadwalOtomatis } from './pinjaman/jadwal.js';
 
@@ -170,13 +170,23 @@ export function PinjamanTab() {
       />
 
       {p.info && (
-        <InfoBox testId="info-pinjaman">{p.info}</InfoBox>
+        <Toast
+          pesan={p.info}
+          onTutup={() => p.setInfo(null)}
+          testId="info-pinjaman"
+          durasiMs={15_000}
+        />
       )}
 
       {/* UI-PJ06: hasil bayar terlihat di sub-tab mana pun (termasuk Ringkasan),
           bukan hanya di dalam detail Daftar. */}
       {p.infoBayar && (
-        <InfoBox testId="info-bayar-pinjaman">{p.infoBayar}</InfoBox>
+        <Toast
+          pesan={p.infoBayar}
+          onTutup={() => p.setInfoBayar(null)}
+          testId="info-bayar-pinjaman"
+          durasiMs={15_000}
+        />
       )}
 
       <WizardPinjaman p={p} />
@@ -234,6 +244,7 @@ export function PinjamanTab() {
             memuatDetail={p.detailBusy === p.detailId}
             errDetail={p.errDetail}
             infoBatal={p.infoBatal}
+            onTutupInfoBatal={() => p.setInfoBatal(null)}
             bayar={p.bayar}
             bayarBusy={p.bayarBusy}
             batalBusy={p.batalBusy}

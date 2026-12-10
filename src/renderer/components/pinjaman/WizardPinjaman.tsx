@@ -115,6 +115,7 @@ export function WizardPinjaman({ p }: { p: PinjamanTabModel }) {
           busy={p.busy}
           jadwal={p.jadwal}
           infoJadwal={p.infoJadwal}
+          onTutupInfoJadwal={() => p.setInfoJadwal(null)}
           onBungaRencana={p.setBungaRencana}
           onMintaIsiJadwal={p.mintaIsiJadwalOtomatis}
           onUbahJadwal={p.ubahJadwal}

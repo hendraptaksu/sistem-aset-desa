@@ -12,9 +12,9 @@ import {
   Button,
   Card,
   ErrorBox,
-  InfoBox,
   KonfirmasiModal,
 } from './ui.js';
+import { Toast } from './Toast.js';
 import { KontrolPeriode } from './KontrolPeriode.js';
 import { LABEL_JENIS } from '../lib/tampilanLaporan.js';
 import { PESAN_MUAT_GAGAL, PESAN_PROSES_GAGAL, pesanError } from '../../utils/pesanError.js';
@@ -941,9 +941,12 @@ export function DashboardTab({
             di kartu ini, dekat tombolnya — operator tidak harus menggulir ke
             kartu atas untuk melihat hasilnya. */}
         {info && (
-          <InfoBox className="mt-3" testId="info-backup-restore">
-            {info}
-          </InfoBox>
+          <Toast
+            pesan={info}
+            onTutup={() => setInfo(null)}
+            testId="info-backup-restore"
+            durasiMs={15_000}
+          />
         )}
         {jenisSibuk && (
           <p

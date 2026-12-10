@@ -35,6 +35,7 @@ import {
   TextArea,
   TextInput,
 } from './ui.js';
+import { Toast } from './Toast.js';
 
 const OPSI_AKSI = [
   { value: '', label: 'Semua aksi' },
@@ -584,7 +585,7 @@ export function PengaturanTab({
         </p>
         <ErrorBox msg={errPin} />
         {okPin && (
-          <InfoBox className="mb-2">{okPin}</InfoBox>
+          <Toast pesan={okPin} onTutup={() => setOkPin(null)} testId="pin-toast" />
         )}
         <div className="grid max-w-lg gap-3">
           {/* UI-A22: autoComplete membantu manajer sandi membedakan PIN lama/baru. */}
@@ -631,7 +632,7 @@ export function PengaturanTab({
         </p>
         <ErrorBox msg={errKode} />
         {okKode && (
-          <InfoBox className="mb-2">{okKode}</InfoBox>
+          <Toast pesan={okKode} onTutup={() => setOkKode(null)} testId="kode-toast" />
         )}
         <div className="rounded-lg border border-stone-200 bg-stone-50 px-3 py-2 text-[15px]">
           Status:{' '}
@@ -658,7 +659,7 @@ export function PengaturanTab({
         </p>
         <ErrorBox msg={errIdle} />
         {okIdle && (
-          <InfoBox className="mb-2">{okIdle}</InfoBox>
+          <Toast pesan={okIdle} onTutup={() => setOkIdle(null)} testId="idle-toast" />
         )}
         <div className="flex max-w-lg items-end gap-2">
           <div className="flex-1">
@@ -685,7 +686,11 @@ export function PengaturanTab({
         </p>
         <ErrorBox msg={errMuatPembukuan} />
         {okPembukuan && (
-          <InfoBox className="mb-2">{okPembukuan}</InfoBox>
+          <Toast
+            pesan={okPembukuan}
+            onTutup={() => setOkPembukuan(null)}
+            testId="pembukuan-toast"
+          />
         )}
         {errMuatPembukuan !== null && (
           <div className="mb-2">

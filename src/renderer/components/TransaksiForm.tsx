@@ -39,12 +39,12 @@ import {
   CurrencyInput,
   ErrorBox,
   Field,
-  InfoBox,
   LockModal,
   PeringatanModal,
   Select,
   TextInput,
 } from './ui.js';
+import { Toast } from './Toast.js';
 import { SaldoAwalGuard } from './SaldoAwalGuard.js';
 import { PetunjukAkunKembar } from './PetunjukAkunKembar.js';
 import { SaranNomorBukti } from './SaranNomorBukti.js';
@@ -852,17 +852,11 @@ export function FormTransaksiTerpandu({
       alasanPeringatanRef.current = '';
       saldoAwalPendingRef.current = {};
       const nomorTersimpan = hasil.jurnal.no_bukti;
+      // UI-A11: toast menyebut nomor bukti agar operator bisa mencocokkan
+      // dengan dokumen fisik tanpa membuka detail jurnal.
       setInfo(
         `${pindah ? 'Pindah Dana' : 'Transaksi'} tersimpan — ${nomorTersimpan ?? 'tanpa nomor'}, ${formatTanggal(tanggal)}, ${formatRp(nominalTersimpan)}.`,
       );
-      // UI-A11: toast menyebut nomor bukti agar operator bisa mencocokkan
-      // dengan dokumen fisik tanpa membuka detail jurnal.
-      tampilkanToast({
-        tone: 'success',
-        pesan:
-          `${pindah ? 'Pindah Dana' : 'Transaksi'} tersimpan` +
-          `${nomorTersimpan ? ` — ${nomorTersimpan}` : ''}.`,
-      });
       // Tanggal & akun tetap; hanya isian yang mudah berulang yang dikosongkan.
       setNominal(0);
       setKeterangan('');
@@ -939,7 +933,11 @@ export function FormTransaksiTerpandu({
         <ErrorBox msg={err} />
       </div>
       {info && (
-        <InfoBox className="mt-2 text-[15px]">{info}</InfoBox>
+        <Toast
+          pesan={info}
+          onTutup={() => setInfo(null)}
+          testId="transaksi-info-toast"
+        />
       )}
 
       {bayarUtang && (

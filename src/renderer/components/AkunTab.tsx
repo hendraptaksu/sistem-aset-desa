@@ -20,11 +20,11 @@ import {
   Card,
   ErrorBox,
   Field,
-  InfoBox,
   KonfirmasiModal,
   Select,
   TextInput,
 } from './ui.js';
+import { Toast } from './Toast.js';
 import { PESAN_MUAT_GAGAL, pesanError } from '../../utils/pesanError.js';
 
 const LABEL_TIPE: Record<CoaTipe, string> = {
@@ -326,7 +326,7 @@ export function AkunTab() {
           </p>
           <ErrorBox msg={err} />
           {info && (
-            <InfoBox className="mb-2 text-[15px]">{info}</InfoBox>
+            <Toast pesan={info} onTutup={() => setInfo(null)} testId="akun-toast" />
           )}
           <div className="grid max-w-4xl gap-3 md:grid-cols-3">
             <Field label="Kode akun (4 digit)">

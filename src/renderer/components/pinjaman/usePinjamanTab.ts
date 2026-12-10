@@ -550,7 +550,7 @@ export function usePinjamanTab() {
       );
       resetForm();
       // UI-PJ02: modal wizard menutup setelah sukses; hasil simpan tampil
-      // sebagai InfoBox di halaman (bukan hanya di dalam modal).
+      // sebagai toast di halaman (bukan hanya di dalam modal).
       setWizardBuka(false);
       setLangkahWizard(1);
       setKonfirmasiBuangIsian(false);
@@ -558,7 +558,7 @@ export function usePinjamanTab() {
       setBayarTersentuh(false);
       await refresh();
       // UI-PJ07: setelah wizard sukses langsung buka detail pinjaman baru.
-      // Shell memindahkan sub-tab ke Daftar lewat efek `detailId`; InfoBox
+      // Shell memindahkan sub-tab ke Daftar lewat efek `detailId`; toast
       // hasil simpan tetap tampil di atas panel.
       await bukaDetail(r.pinjaman.id);
     } catch (e) {
@@ -1221,6 +1221,10 @@ export function usePinjamanTab() {
     setBayarAlasan,
     setBayarPerluKonfirmasi,
     setBayarErr,
+    setInfo,
+    setInfoBayar,
+    setInfoJadwal,
+    setInfoBatal,
     setMutasiTahun,
     setMutasiBulan,
     setAlasanPembatalan,
