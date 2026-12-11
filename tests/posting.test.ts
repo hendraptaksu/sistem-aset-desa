@@ -28,8 +28,12 @@ import {
   PESAN_INPUT_JURNAL_TIDAK_VALID,
   PESAN_JURNAL_PENUTUP_MANUAL,
   validasiJurnal,
+  type AkunPosting,
   type JurnalInput,
+  type PostingContext,
 } from '../src/core/posting.js';
+import { COA } from '../src/db/coa.js';
+import { formatRp } from '../src/utils/format.js';
 import {
   buatJurnalCatatUtangUsaha,
   buatJurnalSaldoAwal,
@@ -365,6 +369,77 @@ describe('P0-4 — peringatan kas minus', () => {
     } finally {
       db.close();
     }
+  });
+});
+
+describe('T-PT01 — peringatan saldo piutang 1050 minus', () => {
+  const AKUN: AkunPosting[] = COA.map((a) => ({ ...a, aktif: true }));
+
+  function konteks(over: Partial<PostingContext> = {}): PostingContext {
+    return {
+      akun: AKUN,
+      tutupBuku: [],
+      noBuktiTerpakai: [],
+      ...over,
+    };
+  }
+
+  const pesanMinus = (nominal: number): string =>
+    `Piutang (1050) akan menjadi minus ${formatRp(nominal)}. ` +
+    'Pastikan piutang sudah dicatat lewat Catat Piutang sebelum menerima pelunasan/setoran.';
+
+  function setoran(nominal: number): JurnalInput {
+    return {
+      header: header({
+        keterangan: 'Setoran pelunasan piutang',
+        jenis: 'TERIMA',
+      }),
+      baris: pasangan('1001', '1050', nominal),
+    };
+  }
+
+  it('memperingatkan setoran yang melebihi saldo 1050 tetapi tetap boleh disimpan', () => {
+    const hasil = validasiJurnal(setoran(150_000), konteks({ saldoPiutang: 100_000 }));
+
+    expect(hasil.errors).toEqual([]);
+    expect(hasil.boleh).toBe(true);
+    expect(hasil.perluKonfirmasi).toBe(true);
+    expect(hasil.peringatan).toEqual([pesanMinus(50_000)]);
+  });
+
+  it('tidak memperingatkan bila saldo 1050 mencukupi', () => {
+    const hasil = validasiJurnal(setoran(150_000), konteks({ saldoPiutang: 200_000 }));
+
+    expect(hasil.errors).toEqual([]);
+    expect(hasil.boleh).toBe(true);
+    expect(hasil.perluKonfirmasi).toBe(false);
+    expect(hasil.peringatan).toEqual([]);
+  });
+
+  it('tidak memperingatkan jurnal Catat Piutang D 1050 / K pendapatan', () => {
+    const input: JurnalInput = {
+      header: header({
+        keterangan: 'Catat piutang dari pendapatan',
+        jenis: 'PIUTANG',
+      }),
+      baris: pasangan('1050', '4005', 400_000),
+    };
+
+    const hasil = validasiJurnal(input, konteks({ saldoPiutang: 0 }));
+
+    expect(hasil.errors).toEqual([]);
+    expect(hasil.boleh).toBe(true);
+    expect(hasil.perluKonfirmasi).toBe(false);
+    expect(hasil.peringatan).toEqual([]);
+  });
+
+  it('tidak memperingatkan setoran yang tepat sama dengan saldo 1050', () => {
+    const hasil = validasiJurnal(setoran(150_000), konteks({ saldoPiutang: 150_000 }));
+
+    expect(hasil.errors).toEqual([]);
+    expect(hasil.boleh).toBe(true);
+    expect(hasil.perluKonfirmasi).toBe(false);
+    expect(hasil.peringatan).toEqual([]);
   });
 });
 

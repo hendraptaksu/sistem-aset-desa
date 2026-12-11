@@ -162,6 +162,8 @@ afterEach(() => {
 
 const D = (akun_kode: string, debit: number) => ({ akun_kode, debit, kredit: 0 });
 const K = (akun_kode: string, kredit: number) => ({ akun_kode, debit: 0, kredit });
+/** Nominal jurnal disimpan dalam sen; helper ini menulis rupiah. */
+const RP = (rupiah: number): number => rupiah * 100;
 
 const CHANNEL_IPC = [
   'akun:hapus',
@@ -577,6 +579,23 @@ describe('DB-15 — nonaktifkan akun bawaan lewat IPC', () => {
 describe('DB-23a/DB-23b — akun 1050 data lama tetap butuh konfirmasi', () => {
   it('form Terima Uang boleh mencatat pelunasan piutang 1050 tanpa peringatan data lama', async () => {
     const env = buatEnv();
+    // T-PT01: pelunasan hanya boleh tanpa peringatan bila piutang sudah
+    // tercatat. Catat Piutang lebih dulu supaya saldo 1050 mencukupi.
+    const catat = await env.panggil(
+      'transaksi:posting',
+      {
+        header: {
+          id: 'j-catat-piutang-terima',
+          tanggal: '2026-01-31',
+          keterangan: 'Pendapatan belum disetor petugas',
+          jenis: 'PIUTANG',
+        },
+        baris: [D('1050', 250_000), K('4050', 250_000)],
+      },
+      { konfirmasiTanpaSaldoAwal: true },
+    );
+    expect(catat.ok, catat.error).toBe(true);
+
     const hasil = await env.panggil(
       'transaksi:posting',
       {
@@ -598,7 +617,7 @@ describe('DB-23a/DB-23b — akun 1050 data lama tetap butuh konfirmasi', () => {
     });
     const bb = await env.panggil('laporan:buku-besar', { akun_kode: '1050' });
     expect(bb.ok, bb.error).toBe(true);
-    expect(bb.data.saldoAkhir).toBe(-250_000);
+    expect(bb.data.saldoAkhir).toBe(0);
   });
 
   it('form Catat Piutang menyimpan D 1050 / K pendapatan tanpa peringatan data lama', async () => {
@@ -666,6 +685,226 @@ describe('DB-23a/DB-23b — akun 1050 data lama tetap butuh konfirmasi', () => {
     const bb = await env.panggil('laporan:buku-besar', { akun_kode: '1050' });
     expect(bb.ok, bb.error).toBe(true);
     expect(bb.data.saldoAkhir).toBe(100_000);
+  });
+});
+
+describe('T-PT01 — setoran piutang melebihi saldo 1050 butuh konfirmasi', () => {
+  it('memperingatkan, menolak tanpa alasan, lalu menyimpan dengan konfirmasi + alasan', async () => {
+    const env = buatEnv();
+    const catat = await env.panggil(
+      'transaksi:posting',
+      {
+        header: {
+          id: 'j-catat-piutang-tpt01',
+          tanggal: '2026-02-01',
+          keterangan: 'Pendapatan diterima petugas, belum disetor',
+          jenis: 'PIUTANG',
+        },
+        baris: [D('1050', 40_000_000), K('4050', 40_000_000)],
+      },
+      { konfirmasiTanpaSaldoAwal: true },
+    );
+    expect(catat.ok, catat.error).toBe(true);
+
+    const input = {
+      header: {
+        id: 'j-setoran-piutang-lebih',
+        tanggal: '2026-02-02',
+        keterangan: 'Setoran pelunasan piutang',
+        jenis: 'TERIMA',
+      },
+      baris: [D('1001', 45_000_000), K('1050', 45_000_000)],
+    };
+
+    const belum = await env.panggil('transaksi:posting', input);
+    expect(belum.ok).toBe(false);
+    expect(belum.perluKonfirmasi).toBe(true);
+    expect(belum.error).toContain(
+      'Piutang (1050) akan menjadi minus Rp 50.000.',
+    );
+    expect(belum.error).toMatch(/Catat Piutang/);
+    expect((await env.panggil('jurnal:list', {})).data).toHaveLength(1);
+
+    const ditolak = await env.panggil('transaksi:posting', input, {
+      konfirmasiPeringatan: true,
+      alasanPeringatan: 'ok',
+    });
+    expect(ditolak.ok).toBe(false);
+    expect(ditolak.error).toMatch(/alasan minimal 5 karakter/i);
+    expect(ditolak.perluKonfirmasi).toBe(true);
+    expect((await env.panggil('jurnal:list', {})).data).toHaveLength(1);
+
+    const alasan = 'Setoran melebihi piutang tercatat';
+    const tersimpan = await env.panggil('transaksi:posting', input, {
+      konfirmasiPeringatan: true,
+      alasanPeringatan: alasan,
+    });
+    expect(tersimpan.ok, tersimpan.error).toBe(true);
+    expect((await env.panggil('jurnal:list', {})).data).toHaveLength(2);
+
+    const bb = await env.panggil('laporan:buku-besar', { akun_kode: '1050' });
+    expect(bb.ok, bb.error).toBe(true);
+    expect(bb.data.saldoAkhir).toBe(-5_000_000);
+
+    const audit = await env.panggil('audit:list', {
+      aksi: `CREATE ${tersimpan.data.jurnal.id}`,
+    });
+    expect(audit.ok, audit.error).toBe(true);
+    expect(audit.data.total).toBe(1);
+    const data = JSON.parse(audit.data.rows[0].data_baru_json) as {
+      peringatan: string[];
+      alasanPeringatan?: string;
+    };
+    expect(data.peringatan.join(' ')).toContain(
+      'Piutang (1050) akan menjadi minus Rp 50.000.',
+    );
+    expect(data.alasanPeringatan).toBe(alasan);
+  });
+});
+
+describe('T-PT03 — alur kas belum disetor (Catat Piutang → Terima Uang)', () => {
+  it('mengunci saldo 1050, kas, guard minus, dan klasifikasi Operasi', async () => {
+    const env = buatEnv();
+
+    const kasAwal = await env.panggil('laporan:buku-besar', {
+      akun_kode: '1001',
+    });
+    expect(kasAwal.ok, kasAwal.error).toBe(true);
+    expect(kasAwal.data.saldoAkhir).toBe(0);
+
+    // (a) Catat Piutang: pendapatan diakui, kas belum bertambah.
+    const catat = await env.panggil(
+      'transaksi:posting',
+      {
+        header: {
+          id: 'j-tpt03-catat-piutang',
+          tanggal: '2026-02-01',
+          keterangan: 'Pendapatan diterima petugas, belum disetor',
+          jenis: 'PIUTANG',
+        },
+        baris: [D('1050', RP(400_000)), K('4050', RP(400_000))],
+      },
+      { konfirmasiTanpaSaldoAwal: true },
+    );
+    expect(catat.ok, catat.error).toBe(true);
+
+    const piutangSetelahCatat = await env.panggil('laporan:buku-besar', {
+      akun_kode: '1050',
+    });
+    expect(piutangSetelahCatat.ok, piutangSetelahCatat.error).toBe(true);
+    expect(piutangSetelahCatat.data.saldoAkhir).toBe(RP(400_000));
+
+    const kasSetelahCatat = await env.panggil('laporan:buku-besar', {
+      akun_kode: '1001',
+    });
+    expect(kasSetelahCatat.ok, kasSetelahCatat.error).toBe(true);
+    expect(kasSetelahCatat.data.saldoAkhir).toBe(kasAwal.data.saldoAkhir);
+
+    // (b) Terima Uang 150.000 dari sumber 1050: kas naik, piutang turun.
+    const terimaSebagian = await env.panggil('transaksi:posting', {
+      header: {
+        id: 'j-tpt03-terima-sebagian',
+        tanggal: '2026-02-02',
+        keterangan: 'Setoran petugas sebagian',
+        jenis: 'TERIMA',
+      },
+      baris: [D('1001', RP(150_000)), K('1050', RP(150_000))],
+    });
+    expect(terimaSebagian.ok, terimaSebagian.error).toBe(true);
+
+    const kasSetelahSebagian = await env.panggil('laporan:buku-besar', {
+      akun_kode: '1001',
+    });
+    expect(kasSetelahSebagian.ok, kasSetelahSebagian.error).toBe(true);
+    expect(kasSetelahSebagian.data.saldoAkhir).toBe(
+      kasAwal.data.saldoAkhir + RP(150_000),
+    );
+    const piutangSetelahSebagian = await env.panggil('laporan:buku-besar', {
+      akun_kode: '1050',
+    });
+    expect(piutangSetelahSebagian.ok, piutangSetelahSebagian.error).toBe(true);
+    expect(piutangSetelahSebagian.data.saldoAkhir).toBe(RP(250_000));
+
+    // (c) Pelunasan sisa 250.000: saldo 1050 kembali nol.
+    const lunas = await env.panggil('transaksi:posting', {
+      header: {
+        id: 'j-tpt03-lunas',
+        tanggal: '2026-02-03',
+        keterangan: 'Setoran petugas pelunasan',
+        jenis: 'TERIMA',
+      },
+      baris: [D('1001', RP(250_000)), K('1050', RP(250_000))],
+    });
+    expect(lunas.ok, lunas.error).toBe(true);
+    const piutangLunas = await env.panggil('laporan:buku-besar', {
+      akun_kode: '1050',
+    });
+    expect(piutangLunas.ok, piutangLunas.error).toBe(true);
+    expect(piutangLunas.data.saldoAkhir).toBe(0);
+
+    // (d) Setoran melebihi saldo: peringatan T-PT01, tersimpan hanya setelah
+    // konfirmasi + alasan minimal 5 karakter.
+    const setoranLebih = {
+      header: {
+        id: 'j-tpt03-setoran-lebih',
+        tanggal: '2026-02-04',
+        keterangan: 'Setoran melebihi piutang tercatat',
+        jenis: 'TERIMA',
+      },
+      baris: [D('1001', RP(10_000)), K('1050', RP(10_000))],
+    };
+    const sebelum = await env.panggil('jurnal:list', {});
+    expect(sebelum.ok, sebelum.error).toBe(true);
+    expect(sebelum.data).toHaveLength(3);
+
+    const belum = await env.panggil('transaksi:posting', setoranLebih);
+    expect(belum.ok).toBe(false);
+    expect(belum.perluKonfirmasi).toBe(true);
+    expect(belum.error).toContain(
+      'Piutang (1050) akan menjadi minus Rp 10.000.',
+    );
+    expect((await env.panggil('jurnal:list', {})).data).toHaveLength(3);
+
+    const tersimpan = await env.panggil('transaksi:posting', setoranLebih, {
+      konfirmasiPeringatan: true,
+      alasanPeringatan: 'Setoran fisik sudah diterima petugas',
+    });
+    expect(tersimpan.ok, tersimpan.error).toBe(true);
+    expect((await env.panggil('jurnal:list', {})).data).toHaveLength(4);
+
+    // (e) Arus Kas: setoran dari 1050 masuk Operasi, bukan Investasi.
+    const arus = await env.panggil('laporan:arus-kas', {
+      mulai: '2026-02-01',
+      sampai: '2026-02-28',
+    });
+    expect(arus.ok, arus.error).toBe(true);
+    expect(arus.data.operasi).toEqual({
+      masuk: RP(410_000),
+      keluar: 0,
+      neto: RP(410_000),
+    });
+    expect(arus.data.investasi).toEqual({ masuk: 0, keluar: 0, neto: 0 });
+    expect(arus.data.totalMasuk).toBe(RP(410_000));
+    expect(arus.data.saldoAkhir).toBe(RP(410_000));
+
+    expect(arus.data.rows).toHaveLength(3);
+    for (const baris of arus.data.rows as {
+      jurnal_id: string;
+      lawan: string[];
+      kelompok: string;
+    }[]) {
+      expect(baris.kelompok, baris.jurnal_id).toBe('OPERASI');
+      expect(baris.lawan, baris.jurnal_id).toContain('1050');
+    }
+    const setoranRow = arus.data.rows.find(
+      (baris: { jurnal_id: string }) =>
+        baris.jurnal_id === 'j-tpt03-setoran-lebih',
+    );
+    expect(setoranRow).toMatchObject({
+      kelompok: 'OPERASI',
+      masuk: RP(10_000),
+      keluar: 0,
+    });
   });
 });
 

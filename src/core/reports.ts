@@ -842,12 +842,13 @@ function kelompokArusKasAkun(
   if (!akun) return 'OPERASI';
   if (
     kode === AKUN_HUTANG_USAHA ||
+    kode === AKUN_PIUTANG ||
     akun.tipe === 'PENDAPATAN' ||
     akun.tipe === 'BEBAN' ||
     kode === AKUN_PANJAR
   ) return 'OPERASI';
   if (akun.tipe === 'KEWAJIBAN' || akun.tipe === 'EKUITAS') return 'PENDANAAN';
-  if (akun.tipe === 'AKTIVA' || kode === AKUN_PIUTANG) return 'INVESTASI';
+  if (akun.tipe === 'AKTIVA') return 'INVESTASI';
   return 'OPERASI';
 }
 
@@ -902,8 +903,8 @@ function tambahKelompok(k: ArusKasKelompok, masuk: number, keluar: number): void
  * Dengan demikian jurnal pembayaran pinjaman yang memuat pokok dan bunga
  * terbagi antara PENDANAAN (2050) dan OPERASI (beban bunga), tanpa membebankan
  * seluruh kas keluar ke satu kategori.
- * - pendapatan/beban/panjar/utang usaha (2060) → OPERASI
- * - piutang/aset non-kas (1050, dll.) → INVESTASI
+ * - pendapatan/beban/panjar/utang usaha (2060)/piutang 1050 → OPERASI
+ * - aset non-kas lainnya (mis. aset tetap) → INVESTASI
  * - kewajiban/modal (2050/ekuitas) → PENDANAAN
  * - perpindahan antar dompet kas (tanpa akun lawan non-kas) → TRANSFER,
  *   tidak dihitung sebagai arus masuk/keluar (neto 0) agar total tidak dobel.

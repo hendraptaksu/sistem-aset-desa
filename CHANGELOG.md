@@ -4,6 +4,13 @@ Semua perubahan penting pada proyek ini dicatat di file ini. Format mengikuti
 [Keep a Changelog](https://keepachangelog.com/id/1.1.0/). Versi aplikasi saat
 ini **2.1.0**, dirilis 2026-12-10.
 
+## [Unreleased]
+
+### Diubah
+
+- Pelunasan/setoran piutang `1050` kini masuk kelompok **Operasi** pada Laporan
+  Arus Kas (sebelumnya Investasi); total kas dan saldo akhir tidak berubah.
+
 ## [2.1.0] — 2026-12-10
 
 Rilis ini menambah **Catat Piutang**, menata ulang layar **Pinjaman LPD**

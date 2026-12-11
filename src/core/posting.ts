@@ -10,6 +10,7 @@ import {
   AKUN_HUTANG,
   AKUN_HUTANG_USAHA,
   AKUN_PANJAR,
+  AKUN_PIUTANG,
   PESAN_AKUN_LEGACY,
   POSISI_NORMAL,
   akunBolehDiposting,
@@ -69,6 +70,13 @@ export type PostingContext = {
    * lama/fungsi murni).
    */
   saldoHutangUsaha?: number;
+  /**
+   * T-PT01: saldo normal debit akun 1050 PIUTANG LAIN LAIN pada tanggal jurnal,
+   * yaitu SUM(debit - kredit) s.d. tanggal jurnal (belum termasuk jurnal yang
+   * sedang divalidasi). Kosong = pemeriksaan dilewati (kompatibel pemanggil
+   * lama/fungsi murni).
+   */
+  saldoPiutang?: number;
   /**
    * AKT-04: minimum cumulative sum (≤ 0) mutasi kas pada tanggal SETELAH
    * tanggal jurnal, per kode akun kas. Menunjukkan tambahan terburuk yang bisa
@@ -199,6 +207,7 @@ const labelAkun = (a: AkunPosting | undefined, kode: string): string =>
  * 6. Periode terkunci wajib alasan >= 5 karakter.
  * 7. Kas/bank akan minus -> peringatan (bukan error).
  * 7b. Utang usaha (2060) akan minus -> peringatan (bukan error).
+ * 7c. Piutang (1050) akan minus -> peringatan (bukan error).
  * 8. Nomor bukti duplikat ditolak.
  */
 export function validasiJurnal(
@@ -267,6 +276,7 @@ export function validasiJurnal(
 
   const deltaKas = new Map<string, number>();
   let deltaHutangUsaha = 0;
+  let deltaPiutang = 0;
   let totalDebit = 0;
   let totalKredit = 0;
   let adaNominalSalah = false;
@@ -335,6 +345,7 @@ export function validasiJurnal(
     if (akunBaris && kasDi(kode))
       deltaKas.set(kode, (deltaKas.get(kode) ?? 0) + debit - kredit);
     if (kode === AKUN_HUTANG_USAHA) deltaHutangUsaha += kredit - debit;
+    if (kode === AKUN_PIUTANG) deltaPiutang += debit - kredit;
   });
 
   // ---- 3. Jenis jurnal konsisten dengan akun yang dipakai ----
@@ -496,6 +507,19 @@ export function validasiJurnal(
     if (saldoAkhir < 0) {
       peringatan.push(
         `Utang Usaha (2060) akan menjadi minus ${formatRp(-saldoAkhir)}. Pastikan utang sudah dicatat lewat Catat Utang Usaha sebelum dibayar.`,
+      );
+    }
+  }
+
+  // ---- 6c. Piutang minus: peringatan, bukan error (T-PT01) ----
+  // Pelunasan/setoran (D kas / K 1050) yang melebihi piutang tercatat membuat
+  // saldo piutang negatif. Saldo awal berasal dari DB pada tanggal jurnal
+  // (belum termasuk jurnal ini), lalu ditambah delta debit - kredit 1050.
+  if (konteks.saldoPiutang !== undefined && deltaPiutang !== 0) {
+    const saldoAkhir = konteks.saldoPiutang + deltaPiutang;
+    if (saldoAkhir < 0) {
+      peringatan.push(
+        `Piutang (1050) akan menjadi minus ${formatRp(-saldoAkhir)}. Pastikan piutang sudah dicatat lewat Catat Piutang sebelum menerima pelunasan/setoran.`,
       );
     }
   }
