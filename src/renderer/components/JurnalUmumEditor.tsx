@@ -418,7 +418,7 @@ export function JurnalUmumEditor({
       setErrorKonfirmasi(null);
       const nomor = hasil.jurnal.no_bukti || 'tanpa nomor bukti';
       onSelesai(
-        `Jurnal ${nomor} tersimpan — debit = kredit ${formatRp(validasi.totalDebit)}.`,
+        `Jurnal ${nomor} tersimpan\ndebit = kredit ${formatRp(validasi.totalDebit)}.`,
       );
     } catch (e) {
       if (adalahErrorSaldoAwal(e)) {

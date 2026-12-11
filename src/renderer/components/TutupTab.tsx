@@ -168,7 +168,7 @@ export function TutupTab() {
           konfirmasiTimpak: preview?.sudahDitutup === true,
         });
         setInfo(
-          `Tahun ${r.tahun} ${r.aksi === 'TUTUP-ULANG' ? 'dikunci ulang' : 'dikunci'}. ` +
+          `Tahun ${r.tahun} ${r.aksi === 'TUTUP-ULANG' ? 'dikunci ulang' : 'dikunci'}.\n` +
             `Laba ${formatRp(r.laba)}. Laba ditahan ${formatRp(r.labaDitahan)}. ` +
             'Backup otomatis sudah dibuat.',
         );

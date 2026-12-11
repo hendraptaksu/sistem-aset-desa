@@ -44,7 +44,7 @@ import {
   Select,
   TextInput,
 } from './ui.js';
-import { Toast } from './Toast.js';
+import { PesanToast, Toast } from './Toast.js';
 import { SaldoAwalGuard } from './SaldoAwalGuard.js';
 import { PetunjukAkunKembar } from './PetunjukAkunKembar.js';
 import { SaranNomorBukti } from './SaranNomorBukti.js';
@@ -762,7 +762,7 @@ export function FormTransaksiTerpandu({
     setErrorSeq((n) => n + 1);
     tampilkanToast({
       tone: 'error',
-      pesan: 'Gagal menyimpan. Lihat detail di atas.',
+      pesan: 'Gagal menyimpan.\nLihat detail di atas.',
     });
   }
 
@@ -855,7 +855,7 @@ export function FormTransaksiTerpandu({
       // UI-A11: toast menyebut nomor bukti agar operator bisa mencocokkan
       // dengan dokumen fisik tanpa membuka detail jurnal.
       setInfo(
-        `${pindah ? 'Pindah Dana' : 'Transaksi'} tersimpan — ${nomorTersimpan ?? 'tanpa nomor'}, ${formatTanggal(tanggal)}, ${formatRp(nominalTersimpan)}.`,
+        `${pindah ? 'Pindah Dana' : 'Transaksi'} tersimpan\n${nomorTersimpan ?? 'tanpa nomor'}, ${formatTanggal(tanggal)}, ${formatRp(nominalTersimpan)}.`,
       );
       // Tanggal & akun tetap; hanya isian yang mudah berulang yang dikosongkan.
       setNominal(0);
@@ -1278,13 +1278,13 @@ export function FormTransaksiTerpandu({
           className="pointer-events-none fixed inset-x-0 top-4 z-30 flex justify-end px-4"
         >
           <div
-            className={`max-w-sm rounded-lg border px-3 py-2 text-[15px] font-semibold shadow-lg ${
+            className={`max-w-sm rounded-lg border px-3 py-2 text-[15px] shadow-lg ${
               toast.tone === 'success'
                 ? 'border-green-300 bg-green-50 text-green-800'
                 : 'border-red-300 bg-red-50 text-red-800'
             }`}
           >
-            {toast.pesan}
+            <PesanToast pesan={toast.pesan} />
           </div>
         </div>
       )}

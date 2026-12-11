@@ -889,7 +889,7 @@ export function PanjarTab() {
       await refresh();
       setInfo(
         `Panjar untuk ${r.panjar.penerima} tersimpan` +
-          `${r.jurnal?.no_bukti ? ` (${r.jurnal.no_bukti})` : ''} — ${formatRp(r.panjar.jumlah)}. ` +
+          `${r.jurnal?.no_bukti ? ` (${r.jurnal.no_bukti})` : ''}\n${formatRp(r.panjar.jumlah)}. ` +
           'Kas berkurang, Uang Panjar (1040) bertambah.',
       );
     } catch (e) {
@@ -1015,7 +1015,7 @@ export function PanjarTab() {
       // ini dipakai untuk pertanggungjawaban normal.
       setInfoKoreksi(null);
       setInfoClose(
-        `Pertanggungjawaban tersimpan. Belanja ${formatRp(r.totalRealisasi)}` +
+        `Pertanggungjawaban tersimpan.\nBelanja ${formatRp(r.totalRealisasi)}` +
           (r.sisa > 0 ? `, sisa ${formatRp(r.sisa)} kembali ke kas.` : '') +
           (r.kurang > 0 ? `, kurang ${formatRp(r.kurang)} dibayar dari kas sumber.` : '.'),
       );
@@ -1063,7 +1063,7 @@ export function PanjarTab() {
       if (pjDikosongkan) kosongkanFormClose();
       await refresh();
       setInfoBatal(
-        `Panjar untuk ${r.panjar.penerima} dibatalkan. Jurnal balik dibuat; ` +
+        `Panjar untuk ${r.panjar.penerima} dibatalkan.\nJurnal balik dibuat; ` +
           `Uang Panjar (1040) dan kas sumber kembali seperti sebelum panjar. ` +
           `Jurnal asli tetap tersimpan.` +
           (pjDikosongkan ? ' Form pertanggungjawaban terkait dikosongkan.' : ''),
@@ -1120,7 +1120,7 @@ export function PanjarTab() {
       await refresh();
       setInfoSaldoAwal(
         `Panjar saldo awal ${formatRp(r.panjar.jumlah)} untuk ` +
-          `${r.panjar.penerima} tercatat tanpa jurnal baru. Saldo 1040 sudah ada ` +
+          `${r.panjar.penerima} tercatat tanpa jurnal baru.\nSaldo 1040 sudah ada ` +
           `di jurnal saldo awal.`,
       );
     } catch (e) {
@@ -1157,7 +1157,7 @@ export function PanjarTab() {
       if (pjDikosongkan) kosongkanFormClose();
       await refresh();
       setInfoBatal(
-        `Dokumen panjar saldo awal untuk ${target.penerima} dihapus. ` +
+        `Dokumen panjar saldo awal untuk ${target.penerima} dihapus.\n` +
           'Tidak ada jurnal balik; jurnal saldo awal tidak diubah. Bila saldo ' +
           '1040 pembukaan memang salah, koreksi lewat Wizard Koreksi Saldo Awal.' +
           (pjDikosongkan ? ' Form pertanggungjawaban terkait dikosongkan.' : ''),
@@ -1225,7 +1225,7 @@ export function PanjarTab() {
         setCloseDirty(false);
       }
       setInfoKoreksi(
-        `Pertanggungjawaban ${target.penerima} dikoreksi. Jurnal balik ` +
+        `Pertanggungjawaban ${target.penerima} dikoreksi.\nJurnal balik ` +
           `${r.jurnal?.no_bukti || 'tanpa nomor bukti'} dibuat; Uang Panjar ` +
           `(1040) kembali ${formatRp(target.jumlah)} dan beban lama kembali nol. ` +
           'Rincian item lama tersimpan di audit.' +

@@ -475,7 +475,7 @@ export function PengaturanTab({
       setKonfirmasiKode(false);
       setKodeBaru(r.kodeDarurat);
       setKodeDiatur(true);
-      setOkKode('Kode darurat baru dibuat. Kode lama tidak berlaku lagi.');
+      setOkKode('Kode darurat baru dibuat.\nKode lama tidak berlaku lagi.');
       void muatAudit();
     } catch (e) {
       setErrKode(pesanError(e));

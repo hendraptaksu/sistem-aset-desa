@@ -818,7 +818,7 @@ export function BatalkanJurnalModal({
     try {
       await batalkanJurnal(jurnal, alasan, konfirmasi);
       onSelesai(
-        `Transaksi ${jurnal.no_bukti || 'tanpa nomor bukti'} dibatalkan. Jurnal balik sudah dibuat dan jurnal asli tetap tersimpan.`,
+        `Transaksi ${jurnal.no_bukti || 'tanpa nomor bukti'} dibatalkan.\nJurnal balik sudah dibuat dan jurnal asli tetap tersimpan.`,
       );
     } catch (e) {
       if (isPerluKonfirmasi(e) && !konfirmasi) {

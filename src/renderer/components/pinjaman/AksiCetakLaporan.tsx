@@ -80,7 +80,7 @@ export function AksiCetakLaporan({
         defaultName: `${namaDasar}.pdf`,
       });
       setInfo(
-        hasil.saved ? `Tersimpan: ${hasil.path}` : 'Penyimpanan dibatalkan.',
+        hasil.saved ? `Tersimpan\n${hasil.path}` : 'Penyimpanan dibatalkan.',
       );
     } catch (e) {
       setErr(

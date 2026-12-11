@@ -537,7 +537,7 @@ export function usePinjamanTab() {
       setInfo(
         `${mode === 'PENCAIRAN' ? 'Pencairan' : 'Pinjaman berjalan'} ` +
           `${r.pinjaman.kreditur} tersimpan` +
-          `${r.jurnal?.no_bukti ? ` (${r.jurnal.no_bukti})` : ''} — ` +
+          `${r.jurnal?.no_bukti ? ` (${r.jurnal.no_bukti})` : ''}\n` +
           `${formatRp(r.pinjaman.sisa_pokok_awal)}. ` +
           // UI-A26: sebut keterangan yang disimpan agar operator bisa
           // mencocokkan catatan yang baru diketik tanpa membuka detail.
@@ -643,7 +643,7 @@ export function usePinjamanTab() {
       );
       setErr(null);
       setInfoJadwal(
-        `Jadwal ${n} baris berhasil diisi. Periksa tanggal dan bunga sebelum menyimpan.`,
+        `Jadwal ${n} baris berhasil diisi.\nPeriksa tanggal dan bunga sebelum menyimpan.`,
       );
     } catch (e) {
       setErr(pesanError(e));
@@ -851,7 +851,7 @@ export function usePinjamanTab() {
       setInfoBatal(null);
       setInfoBayar(
         `Bayar angsuran ke-${ke} ${bayar.pinjaman.kreditur} tersimpan ` +
-          `(${r.jurnal.no_bukti || 'tanpa nomor bukti'}) — ${formatRp(total)}. ` +
+          `(${r.jurnal.no_bukti || 'tanpa nomor bukti'})\n${formatRp(total)}. ` +
           `Sisa pokok sekarang ${formatRp(r.pinjaman?.outstanding ?? 0)}.`,
       );
       // UI-A06: form bayar (posisi operator saat ini) menutup setelah tersimpan;
@@ -931,7 +931,7 @@ export function usePinjamanTab() {
             ?.ke ?? angsuranId;
         setInfoBatal(
           `Catatan pembayaran angsuran ${keAngsuran == null ? 'tanpa jadwal' : `ke-${keAngsuran}`} ` +
-            `dibatalkan. Jurnal balik ${r.jurnal.no_bukti || 'tanpa nomor bukti'} dibuat pada tanggal jurnal asli; ` +
+            `dibatalkan.\nJurnal balik ${r.jurnal.no_bukti || 'tanpa nomor bukti'} dibuat pada tanggal jurnal asli; ` +
             'jurnal dan riwayat asal tetap tersimpan. Catat ulang pembayaran yang benar bila diperlukan.',
         );
       } else {
@@ -943,7 +943,7 @@ export function usePinjamanTab() {
             : {},
         );
         setInfoBatal(
-          `Catatan pencairan ${r.pinjaman.kreditur} dibatalkan. Jurnal balik ` +
+          `Catatan pencairan ${r.pinjaman.kreditur} dibatalkan.\nJurnal balik ` +
             `${r.jurnal.no_bukti || 'tanpa nomor bukti'} dibuat pada tanggal jurnal asli; ` +
             'jurnal dan riwayat asal tetap tersimpan.',
         );
@@ -1005,7 +1005,7 @@ export function usePinjamanTab() {
       setTargetHapusBerjalan(null);
       setAlasanHapusBerjalan('');
       setInfo(
-        `Pinjaman berjalan ${kreditur} dihapus. Snapshot pinjaman dan seluruh ` +
+        `Pinjaman berjalan ${kreditur} dihapus.\nSnapshot pinjaman dan seluruh ` +
           'jadwal tersimpan di audit PINJAMAN-HAPUS untuk penelusuran.',
       );
       // Baris detail pinjaman yang sudah tidak ada tidak boleh tersisa di cache.

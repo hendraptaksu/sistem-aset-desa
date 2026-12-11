@@ -226,7 +226,7 @@ export function AkunTab() {
             tipe === 'AKTIVA' ? kelompok : tipe === 'BEBAN' ? 'BEBAN' : 'PENDAPATAN',
         });
         setInfo(
-          `Akun ${baru.kode} — ${baru.nama} tersimpan. Akun langsung tersedia di form transaksi dan laporan.`,
+          `Akun ${baru.kode} — ${baru.nama} tersimpan.\nAkun langsung tersedia di form transaksi dan laporan.`,
         );
         setStatusFilter('aktif');
       }
@@ -261,7 +261,7 @@ export function AkunTab() {
         setInfo(
           aktif
             ? `Akun ${akun.kode} — ${akun.nama} diaktifkan kembali.`
-            : `Akun ${akun.kode} — ${akun.nama} dinonaktifkan. Histori dan laporan lama tetap utuh.`,
+            : `Akun ${akun.kode} — ${akun.nama} dinonaktifkan.\nHistori dan laporan lama tetap utuh.`,
         );
         setStatusFilter(aktif ? 'aktif' : 'nonaktif');
       }

@@ -46,7 +46,7 @@ export type JenisRestore = 'db' | 'lengkap';
  */
 export function pesanRestoreSukses(jenis: JenisRestore): string {
   const label = jenis === 'lengkap' ? 'Pulihkan lengkap' : 'Pulihkan';
-  return `${label} berhasil. Data lama sudah dicadangkan otomatis. Aplikasi dikunci ulang; masukkan PIN untuk melanjutkan.`;
+  return `${label} berhasil.\nData lama sudah dicadangkan otomatis. Aplikasi dikunci ulang; masukkan PIN untuk melanjutkan.`;
 }
 
 /** Banner amber AUD-13: backup lebih tua dari 2 hari. Null = tidak tampil. */
@@ -389,11 +389,11 @@ export function DashboardTab({
         if (r.saved) {
           // UI-A18: peringatan "media yang aman" cukup sekali di kartu ini
           // (kotak PeringatanBackupTidakTerenkripsi), jadi tidak diulang di sini.
-          setInfo(`Backup tersimpan: ${r.path}. Data aktif tidak berubah.`);
+          setInfo(`Backup tersimpan\n${r.path}. Data aktif tidak berubah.`);
         } else {
           // UI-A11: dialog file dibatalkan — jangan diam saja, operator perlu
           // tahu tidak ada file yang dibuat.
-          setInfo('Backup dibatalkan. Tidak ada file yang dibuat.');
+          setInfo('Backup dibatalkan.\nTidak ada file yang dibuat.');
         }
       } catch (e) {
         setErr(pesanError(e, PESAN_PROSES_GAGAL));
@@ -412,10 +412,10 @@ export function DashboardTab({
         const r = await api.backupLengkap();
         if (r.saved) {
           // UI-A18: peringatan "media yang aman" cukup sekali di kartu ini.
-          setInfo(`Backup lengkap tersimpan: ${r.path}. Data aktif tidak berubah.`);
+          setInfo(`Backup lengkap tersimpan\n${r.path}. Data aktif tidak berubah.`);
         } else {
           // UI-A11: dialog folder dibatalkan — tidak ada backup baru.
-          setInfo('Backup lengkap dibatalkan. Tidak ada file yang dibuat.');
+          setInfo('Backup lengkap dibatalkan.\nTidak ada file yang dibuat.');
         }
       } catch (e) {
         setErr(pesanError(e, PESAN_PROSES_GAGAL));
@@ -443,7 +443,7 @@ export function DashboardTab({
           onRestoreSelesai?.(pesan);
         } else {
           // UI-A11: dialog file dibatalkan — data aktif tidak disentuh.
-          setInfo('Pulihkan dibatalkan. Data aktif tidak berubah.');
+          setInfo('Pulihkan dibatalkan.\nData aktif tidak berubah.');
         }
       } catch (e) {
         setErr(pesanError(e, PESAN_PROSES_GAGAL));
@@ -469,7 +469,7 @@ export function DashboardTab({
           onRestoreSelesai?.(pesan);
         } else {
           // UI-A11: dialog folder dibatalkan — data aktif tidak disentuh.
-          setInfo('Pulihkan lengkap dibatalkan. Data aktif tidak berubah.');
+          setInfo('Pulihkan lengkap dibatalkan.\nData aktif tidak berubah.');
         }
       } catch (e) {
         setErr(pesanError(e, PESAN_PROSES_GAGAL));

@@ -5,6 +5,40 @@ import { clsx } from 'clsx';
 /** Durasi tampil bawaan: cukup untuk membaca pesan/path tanpa menghalangi. */
 const DURASI_BAWAAN_MS = 10_000;
 
+/**
+ * Pisahkan pesan toast menjadi judul dan isi.
+ *
+ * Kontraknya eksplisit: judul dan isi dipisah baris baru (`\n`) oleh pemanggil.
+ * Judul tampil tebal di baris sendiri; isi tampil normal di bawahnya. Pesan
+ * satu baris dianggap judul. Tidak ada tebak-tebakan dari tanda baca.
+ */
+export function uraikanPesanToast(pesan: ReactNode): {
+  judul: ReactNode;
+  isi: ReactNode;
+} {
+  if (typeof pesan !== 'string') return { judul: null, isi: pesan };
+
+  const batas = pesan.indexOf('\n');
+  if (batas === -1) return { judul: pesan, isi: null };
+  return {
+    judul: pesan.slice(0, batas).trimEnd(),
+    isi: pesan.slice(batas + 1).trimStart(),
+  };
+}
+
+/** Isi toast: judul tebal, isi normal agar paragraf panjang mudah dibaca. */
+export function PesanToast({ pesan }: { pesan: ReactNode }) {
+  const { judul, isi } = uraikanPesanToast(pesan);
+  return (
+    <>
+      {judul != null && <div className="font-semibold">{judul}</div>}
+      {isi != null && (
+        <div className={clsx('font-normal', judul != null && 'mt-1.5')}>{isi}</div>
+      )}
+    </>
+  );
+}
+
 let wadahToast: HTMLElement | null = null;
 
 /** Satu wadah tetap agar beberapa toast bertumpuk, bukan saling menimpa. */
@@ -76,7 +110,9 @@ export function Toast({
       )}
     >
       <div className="min-w-0 flex-1">
-        <div className="break-all text-[15px] font-semibold">{pesan}</div>
+        <div className="break-all text-[15px]">
+          <PesanToast pesan={pesan} />
+        </div>
         {children && (
           <div className="mt-1.5 flex flex-wrap items-center gap-2">{children}</div>
         )}
