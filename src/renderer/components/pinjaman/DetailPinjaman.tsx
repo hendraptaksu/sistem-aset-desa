@@ -3,6 +3,7 @@ import { formatRp, formatTanggal } from '../../../utils/format.js';
 import { Badge, Button, Card, ErrorBox } from '../ui.js';
 import { Toast } from '../Toast.js';
 import {
+  bolehKoreksiJadwalSisa,
   labelStatusAngsuran,
   pinjamanDibatalkan,
   sisaAngsuran,
@@ -23,10 +24,12 @@ export type DetailPinjamanProps = {
   bayarBusy: boolean;
   batalBusy: boolean;
   hapusBerjalanBusy: boolean;
+  koreksiBusy: boolean;
   onTutup: () => void;
   onMulaiBayar: (pinjaman: Pinjaman, angsuran: PinjamanAngsuran) => void;
   onBukaPembatalan: (target: TargetPembatalan) => void;
   onBukaHapusBerjalan: (pinjaman: Pinjaman) => void;
+  onBukaKoreksiJadwal: (pinjaman: Pinjaman) => void;
   onLihatKartuUtang: (id: string) => void;
 };
 
@@ -52,10 +55,12 @@ export function DetailPinjaman({
   bayarBusy,
   batalBusy,
   hapusBerjalanBusy,
+  koreksiBusy,
   onTutup,
   onMulaiBayar,
   onBukaPembatalan,
   onBukaHapusBerjalan,
+  onBukaKoreksiJadwal,
   onLihatKartuUtang,
 }: DetailPinjamanProps) {
   const jadwalTampil = p?.angsuran ?? [];
@@ -81,6 +86,11 @@ export function DetailPinjaman({
     !pembayaranBelumDimuat &&
     daftarBayar.length === 0 &&
     bayar?.pinjaman.id !== p?.id;
+  // T-PJ08: koreksi rencana jadwal sisa hanya bila baris dapat diganti berada
+  // di akhir dan pembayaran sudah termuat (status terkunci pasti).
+  const bolehKoreksiJadwal = p
+    ? bolehKoreksiJadwalSisa(p, pembayaran)
+    : false;
 
   return (
     <Card>
@@ -385,6 +395,21 @@ export function DetailPinjaman({
               </p>
             ) : null}
             <div className="mt-3 border-t pt-3">
+              {bolehKoreksiJadwal && (
+                <div className="mb-3 flex flex-wrap items-start gap-2">
+                  <Button
+                    variant="ghost"
+                    disabled={batalBusy || bayarBusy || koreksiBusy}
+                    onClick={() => onBukaKoreksiJadwal(p)}
+                  >
+                    Koreksi jadwal sisa
+                  </Button>
+                  <p className="text-helper text-stone-500">
+                    Hanya rencana angsuran yang berubah. Jurnal, pembayaran, dan
+                    sisa pokok tetap; baris yang sudah dibayar terkunci.
+                  </p>
+                </div>
+              )}
               {bolehBatalPencairan ? (
                 <Button
                   variant="danger-outline"
