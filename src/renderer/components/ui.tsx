@@ -19,9 +19,17 @@ export function Card({ children, className }: { children: ReactNode; className?:
   return <div className={clsx('rounded-xl border bg-white p-5 shadow-sm', className)}>{children}</div>;
 }
 
-export function Field({ label, children }: { label: string; children: ReactNode }) {
+export function Field({
+  label,
+  children,
+  className,
+}: {
+  label: string;
+  children: ReactNode;
+  className?: string;
+}) {
   return (
-    <label className="block">
+    <label className={clsx('block', className)}>
       <span className="mb-1 block text-sm font-medium text-stone-600">{label}</span>
       {children}
     </label>
@@ -36,14 +44,17 @@ export const RING_FOKUS =
 export const RING_FOKUS_GELAP =
   'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300 focus-visible:ring-offset-2 focus-visible:ring-offset-emerald-950';
 
-const inputCls = `w-full rounded-lg border border-stone-300 bg-white px-3 py-2 text-[15px] focus:border-emerald-600 focus:outline-none ${RING_FOKUS}`;
+const inputDasar = `w-full rounded-lg border border-stone-300 bg-white px-3 text-[15px] focus:border-emerald-600 focus:outline-none ${RING_FOKUS}`;
+
+/** Tinggi tetap agar input dan select yang berdampingan sejajar persis. */
+const inputCls = `${inputDasar} h-10 py-2`;
 
 export function TextInput(props: React.InputHTMLAttributes<HTMLInputElement>) {
   return <input {...props} className={clsx(inputCls, props.className)} />;
 }
 
 export function TextArea(props: React.TextareaHTMLAttributes<HTMLTextAreaElement>) {
-  return <textarea {...props} className={clsx(inputCls, 'min-h-[4.5rem]', props.className)} />;
+  return <textarea {...props} className={clsx(inputDasar, 'min-h-[4.5rem] py-2', props.className)} />;
 }
 
 export function Select(props: React.SelectHTMLAttributes<HTMLSelectElement>) {
