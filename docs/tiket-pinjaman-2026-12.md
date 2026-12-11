@@ -22,7 +22,7 @@ T-PJ01, T-PJ02, dan T-PJ08 masing-masing punya branch dari `dev`.
 | T-PJ05 | P3 | Tanggal bayar tanpa batas hari ini; label "Pokok awal" BERJALAN menyesatkan | — | S | ✅ |
 | T-PJ06 | P3 | Dashboard: outstanding pinjaman + peringatan angsuran jatuh tempo terlewat | — | M | ✅ |
 | T-PJ07 | P3 | Denda otomatis + akrual bunga (menunggu keputusan akuntan) | — | L | ⛔ |
-| T-PJ08 | P2 | Koreksi jadwal sisa pinjaman setelah ada pembayaran | `feat/pinjaman-koreksi-jadwal-sisa` | M | ⬜ |
+| T-PJ08 | P2 | Koreksi jadwal sisa pinjaman setelah ada pembayaran | `feat/pinjaman-koreksi-jadwal-sisa` | M | ✅ |
 
 Status: ⬜ belum · 🔶 berjalan · ✅ selesai · ⛔ batal
 
@@ -214,6 +214,17 @@ Status: ⬜ belum · 🔶 berjalan · ✅ selesai · ⛔ batal
   menyentuh jurnal/outstanding), dan `docs/panduan-pemeriksaan.md` (cara
   membaca audit `PINJAMAN-JADWAL-KOREKSI`). `docs/skema.md` tidak berubah
   karena tidak ada perubahan skema.
+- **Implementasi (2026-12-11):** `koreksiJadwalSisaPinjaman` (DB,
+  transaksional), channel `pinjaman:koreksi-jadwal` + validasi bentuk,
+  `pinjamanKoreksiJadwal` (API), dan `ModalKoreksiJadwal` + aksi
+  `usePinjamanTab`/tombol detail. Baris terkunci (punya `pinjaman_bayar`,
+  termasuk batal) read-only; baris pengganti memakai `ke` lanjutan, generator
+  tenor + tabel manual, total pokok = `outstanding − Σ sisa_pokok baris
+  terkunci`. Guard tambahan: tolak pembayaran aktif tanpa `angsuran_id`.
+  Audit `PINJAMAN-JADWAL-KOREKSI` berisi snapshot lama/baru + outstanding.
+  Tidak ada perubahan skema. Test `tests/pinjaman-koreksi-jadwal.test.ts`
+  (19 test); total suite 1.499 lulus, build + e2e pinjaman lulus. Commit
+  `ee8b7d3`.
 - **Keputusan yang perlu dikonfirmasi saat mulai:**
   1. v1 memakai generator **dan** tabel manual yang bisa diedit, sama seperti
      pola input awal; generator hanya bantuan — rekomendasi: ya.
