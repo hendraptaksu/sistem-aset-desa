@@ -415,6 +415,13 @@ Tidak ada daftar pihak/debitur; tulis nama pihak di **Keterangan**.
 5. Koreksi piutang lama atau jurnal yang salah tetap lewat Jurnal Umum oleh
    akuntan pendamping.
 
+> **Catatan pemakaian di instalasi ini.** Fitur ini dipakai untuk **kas belum
+> disetor**: uang yang sudah diterima petugas tetapi belum disetor ke pengurus.
+> **Catat Piutang** mengakui pendapatan saat petugas melaporkan, sedangkan
+> **Terima Uang**/setoran hanya melunasi `1050` dan tidak mengakui pendapatan
+> kedua kali. Tidak ada rincian per petugas — tulis nama petugas di
+> **Keterangan**. Label menu tetap **Catat Piutang**.
+
 ### 2.6 Jurnal Umum (untuk akuntan pendamping)
 
 > **Mode lanjutan.** Menu **Jurnal Umum** tidak tampil untuk operator
