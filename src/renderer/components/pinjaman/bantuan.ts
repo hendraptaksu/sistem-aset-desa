@@ -2,6 +2,7 @@ import type { BarisJadwalAngsuran } from '../../../core/pinjamanAngsuran.js';
 import type { Pinjaman, PinjamanAngsuran, PinjamanBayar } from '../../../core/types.js';
 import type { ModePinjamanApi } from '../../lib/api.js';
 import { tanggalKalenderValid } from '../../../core/posting.js';
+import { tambahBulanUtc } from '../../../core/pinjamanAngsuran.js';
 import { sisaAngsuran } from '../../../core/pinjamanRingkasan.js';
 import { formatRp } from '../../../utils/format.js';
 import { tanggalLokal } from '../../../utils/tanggal.js';
@@ -161,6 +162,194 @@ export type TargetPembatalan =
 
 export function pinjamanDibatalkan(p: Pinjaman): boolean {
   return p.status === 'DIBATALKAN';
+}
+
+// ---------------------------------------------------------------------------
+// T-PJ08 — koreksi rencana jadwal sisa setelah ada pembayaran
+// ---------------------------------------------------------------------------
+
+/**
+ * Baris terkunci: punya minimal satu baris `pinjaman_bayar`, termasuk yang
+ * sudah dibatalkan. FK `pinjaman_bayar.angsuran_id` tidak memakai cascade,
+ * sehingga baris seperti ini tidak boleh dihapus/diganti.
+ */
+export function idBarisTerkunci(
+  pinjaman: Pinjaman,
+  pembayaran: PinjamanBayar[] | undefined,
+): Set<number> {
+  const idJadwal = new Set((pinjaman.angsuran ?? []).map((a) => a.id));
+  const hasil = new Set<number>();
+  for (const p of pembayaran ?? []) {
+    if (p.angsuran_id !== null && idJadwal.has(p.angsuran_id))
+      hasil.add(p.angsuran_id);
+  }
+  return hasil;
+}
+
+/**
+ * Sisa pokok yang boleh dibagi ulang ke baris baru: outstanding dikurangi sisa
+ * pokok seluruh baris terkunci. Bunga rencana tidak memengaruhi angka ini.
+ */
+export function hitungSisaKoreksi(
+  pinjaman: Pinjaman,
+  pembayaran: PinjamanBayar[] | undefined,
+): { sisa: number; terkunci: PinjamanAngsuran[] } {
+  const kunci = idBarisTerkunci(pinjaman, pembayaran);
+  const terkunci = (pinjaman.angsuran ?? []).filter((a) => kunci.has(a.id));
+  const totalTerkunci = terkunci.reduce(
+    (s, a) => s + sisaAngsuran(a).sisaPokok,
+    0,
+  );
+  return {
+    sisa: Math.max(0, (pinjaman.outstanding ?? 0) - totalTerkunci),
+    terkunci,
+  };
+}
+
+/** Jatuh tempo pertama minimal: hari ini atau jatuh tempo terakhir baris terkunci. */
+export function tanggalMinimalKoreksi(
+  pinjaman: Pinjaman,
+  pembayaran: PinjamanBayar[] | undefined,
+): string {
+  const { terkunci } = hitungSisaKoreksi(pinjaman, pembayaran);
+  const akhirTerkunci = terkunci.reduce(
+    (maks, a) => (a.jatuh_tempo > maks ? a.jatuh_tempo : maks),
+    '',
+  );
+  const hariIni = tanggalLokal();
+  return akhirTerkunci > hariIni ? akhirTerkunci : hariIni;
+}
+
+/**
+ * Kelayakan tombol **Koreksi jadwal sisa**. Syaratnya:
+ * - pinjaman aktif dan outstanding masih > 0;
+ * - detail pembayaran sudah termuat (agar status terkunci dapat dipastikan);
+ * - tidak ada pembayaran aktif tanpa `angsuran_id` (alokasi sisa ambigu);
+ * - ada baris dapat diganti, dan semuanya berada di akhir setelah baris
+ *   terkunci (tidak ada lubang di tengah);
+ * - sisa setelah baris terkunci masih > 0.
+ */
+export function bolehKoreksiJadwalSisa(
+  pinjaman: Pinjaman,
+  pembayaran: PinjamanBayar[] | undefined,
+): boolean {
+  if (pinjamanDibatalkan(pinjaman)) return false;
+  if (pembayaran === undefined) return false;
+  if ((pinjaman.outstanding ?? 0) <= 0) return false;
+  if (pembayaran.some((p) => !p.dibatalkan && p.angsuran_id === null))
+    return false;
+
+  const jadwal = pinjaman.angsuran ?? [];
+  if (jadwal.length === 0) return false;
+  const kunci = idBarisTerkunci(pinjaman, pembayaran);
+  const dapatDiganti = jadwal.filter((a) => !kunci.has(a.id));
+  if (dapatDiganti.length === 0) return false;
+
+  const keTerkunciTerakhir = jadwal
+    .filter((a) => kunci.has(a.id))
+    .reduce((maks, a) => Math.max(maks, a.ke), 0);
+  if (dapatDiganti.some((a) => a.ke < keTerkunciTerakhir)) return false;
+
+  return hitungSisaKoreksi(pinjaman, pembayaran).sisa > 0;
+}
+
+/**
+ * Generator bantuan tabel koreksi: bagi sisa pokok rata ke Rupiah penuh, sisa
+ * pembulatan di baris terakhir. Jatuh tempo baris pertama = tanggal yang
+ * dipilih operator (bukan `tanggal_mulai` pinjaman), lalu maju satu bulan per
+ * baris. `ke` dimulai setelah baris terkunci terakhir.
+ */
+export function buatJadwalKoreksiOtomatis(opsi: {
+  sisa: number;
+  tenor: number;
+  /** Tanggal jatuh tempo baris pertama; wajib valid dan sudah ≥ hari ini. */
+  jatuhTempoPertama: string;
+  bunga?: number;
+  /** Nomor `ke` terakhir baris terkunci; baris baru mulai dari sini + 1. */
+  keAwal?: number;
+}): BarisJadwal[] {
+  const { sisa, tenor } = opsi;
+  const bunga = opsi.bunga ?? 0;
+  const keAwal = opsi.keAwal ?? 0;
+  if (!Number.isSafeInteger(sisa) || sisa <= 0)
+    throw new RangeError('Sisa pokok koreksi harus bilangan bulat lebih dari 0.');
+  if (!Number.isSafeInteger(tenor) || tenor <= 0)
+    throw new RangeError('Tenor koreksi harus bilangan bulat lebih dari 0 bulan.');
+  if (tenor > TENOR_MAKS_GENERATOR)
+    throw new RangeError(PESAN_TENOR_MELAMPAUI_BATAS);
+  if (!Number.isSafeInteger(bunga) || bunga < 0)
+    throw new RangeError('Bunga rencana harus bilangan bulat ≥ 0.');
+  if (!tanggalKalenderValid(opsi.jatuhTempoPertama))
+    throw new RangeError('Jatuh tempo pertama tidak valid (YYYY-MM-DD).');
+
+  const pokokBaris = Math.floor(sisa / tenor / 100) * 100;
+  if (pokokBaris === 0)
+    throw new RangeError(
+      `Pokok terlalu kecil untuk tenor ${tenor} bulan; minimal pokok per bulan ` +
+        'Rp 1. Kecilkan tenor atau besarkan sisa pokok.',
+    );
+  return Array.from({ length: tenor }, (_, i) => {
+    const ke = keAwal + i + 1;
+    return {
+      ke,
+      jatuh_tempo: tambahBulanUtc(opsi.jatuhTempoPertama, i),
+      pokok: i === tenor - 1 ? sisa - pokokBaris * (tenor - 1) : pokokBaris,
+      bunga,
+      catatan: '',
+    };
+  });
+}
+
+/**
+ * Validasi tabel koreksi sebelum simpan. Pesan pertama yang gagal dikembalikan
+ * sebagai string agar bisa ditampilkan dekat tombol simpan; `null` = valid.
+ */
+export function validasiJadwalKoreksi(f: {
+  jadwal: BarisJadwal[];
+  /** Sisa pokok yang harus habis dibagi ke seluruh baris. */
+  sisa: number;
+  /** Nomor `ke` terakhir baris terkunci; baris baru wajib di atasnya. */
+  keAwal: number;
+  /** Tanggal minimal baris pertama (hari ini atau jatuh tempo terkunci). */
+  tanggalMinimal: string;
+}): string | null {
+  if (f.jadwal.length === 0) return 'Minimal satu baris jadwal pengganti.';
+  if (f.jadwal.length > TENOR_MAKS_GENERATOR)
+    return `Jadwal koreksi maksimal ${TENOR_MAKS_GENERATOR} baris.`;
+
+  let tanggalSebelumnya = '';
+  for (let i = 0; i < f.jadwal.length; i += 1) {
+    const row = f.jadwal[i];
+    const label = `Baris ${i + 1}`;
+    if (!Number.isSafeInteger(row.ke) || row.ke <= f.keAwal)
+      return `${label}: nomor ke harus bilangan bulat lebih dari ${f.keAwal}.`;
+    if (i > 0 && row.ke <= f.jadwal[i - 1].ke)
+      return `${label}: nomor ke harus naik dan tidak boleh ganda.`;
+    if (!tanggalKalenderValid(row.jatuh_tempo))
+      return `${label}: tanggal jatuh tempo belum diisi atau tidak valid.`;
+    if (i === 0 && row.jatuh_tempo < f.tanggalMinimal)
+      return (
+        `${label}: tanggal jatuh tempo minimal ${f.tanggalMinimal} ` +
+        '(tidak boleh sebelum hari ini atau jatuh tempo baris terkunci).'
+      );
+    if (tanggalSebelumnya && row.jatuh_tempo < tanggalSebelumnya)
+      return `${label}: tanggal jatuh tempo tidak boleh mundur dari baris sebelumnya.`;
+    tanggalSebelumnya = row.jatuh_tempo;
+    if (!Number.isSafeInteger(row.pokok) || row.pokok < 0)
+      return `${label}: pokok harus bilangan bulat ≥ 0.`;
+    if (!Number.isSafeInteger(row.bunga) || row.bunga < 0)
+      return `${label}: bunga harus bilangan bulat ≥ 0.`;
+    if (row.pokok === 0 && row.bunga === 0)
+      return `${label}: pokok dan bunga tidak boleh sama-sama 0.`;
+  }
+
+  const total = f.jadwal.reduce((s, r) => s + r.pokok, 0);
+  if (total !== f.sisa)
+    return (
+      `Total pokok jadwal (${formatRp(total)}) harus sama dengan sisa pokok ` +
+      `setelah baris terkunci (${formatRp(f.sisa)}).`
+    );
+  return null;
 }
 
 /** UI-PJ07 — filter status daftar pinjaman. */

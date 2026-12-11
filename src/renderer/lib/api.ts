@@ -194,6 +194,19 @@ export type OpsiBatalPinjamanApi = {
   alasanPeringatan?: string;
 };
 
+/** Input koreksi rencana jadwal sisa pinjaman (T-PJ08). */
+export type KoreksiJadwalSisaPinjamanApi = {
+  id: string;
+  alasan: string;
+  jadwal: {
+    ke: number;
+    jatuh_tempo: string;
+    pokok: number;
+    bunga: number;
+    catatan?: string;
+  }[];
+};
+
 /** Filter kartu utang / mutasi bulanan pinjaman LPD (DB-16e). */
 export type FilterMutasiPinjamanApi = {
   pinjamanId: string;
@@ -639,6 +652,12 @@ export const api = {
         pembayaran: PinjamanBayar[];
       };
     }>('pinjaman:hapus', { id, alasan }),
+  /**
+   * T-PJ08: ganti rencana baris jadwal sisa yang belum pernah dibayar.
+   * Hanya rencana yang berubah; jurnal dan outstanding tidak disentuh.
+   */
+  pinjamanKoreksiJadwal: (input: KoreksiJadwalSisaPinjamanApi) =>
+    call<{ pinjaman: Pinjaman }>('pinjaman:koreksi-jadwal', input),
   /** DB-16e: kartu utang / mutasi bulanan dari jurnal pembayaran tertaut. */
   pinjamanMutasi: (f: FilterMutasiPinjamanApi) =>
     call<MutasiPinjamanHasil>('pinjaman:mutasi', f),

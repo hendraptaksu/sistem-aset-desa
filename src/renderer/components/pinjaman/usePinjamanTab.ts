@@ -4,7 +4,7 @@ import type { Coa } from '../../../db/coa.js';
 import { adalahErrorSaldoAwal, opsiSaldoAwal } from '../../lib/saldoAwal.js';
 import { tanggalKalenderValid } from '../../../core/posting.js';
 import type { Pinjaman, PinjamanAngsuran, PinjamanBayar } from '../../../core/types.js';
-import { buatJadwalAngsuranOtomatis } from '../../../core/pinjamanAngsuran.js';
+import { buatJadwalAngsuranOtomatis, tambahBulanUtc } from '../../../core/pinjamanAngsuran.js';
 import type { HasilRekonsiliasiPinjaman } from '../../../core/pinjamanRekonsiliasi.js';
 import { formatRp } from '../../../utils/format.js';
 import { tanggalLokal, tahunLokal } from '../../../utils/tanggal.js';
@@ -26,17 +26,22 @@ import {
   alasanLangkahJadwal,
   barisBaru,
   batasPeriodeMutasi,
+  bolehKoreksiJadwalSisa,
+  buatJadwalKoreksiOtomatis,
   formBerisiData,
+  hitungSisaKoreksi,
   jadwalBerisiData,
   kunciTargetPembatalan,
   PESAN_TENOR_MELAMPAUI_BATAS,
   perluMuatRekonsiliasi,
   pinjamanDibatalkan,
   sisaAngsuran,
+  tanggalMinimalKoreksi,
   TENOR_AMBATANG_KONFIRMASI,
   TENOR_AWAL,
   TENOR_MAKS_GENERATOR,
   tenorMelampauiBatas,
+  validasiJadwalKoreksi,
   type BarisJadwal,
   type FormBayar,
   type TargetPembatalan,
@@ -132,6 +137,17 @@ export function usePinjamanTab() {
   const [hapusBerjalanErr, setHapusBerjalanErr] = useState<string | null>(null);
   const [hapusBerjalanBusy, setHapusBerjalanBusy] = useState(false);
   const hapusBerjalanBusyRef = useRef(false);
+  // T-PJ08: koreksi rencana jadwal sisa setelah ada pembayaran.
+  const [targetKoreksiJadwal, setTargetKoreksiJadwal] = useState<Pinjaman | null>(null);
+  const [jadwalKoreksi, setJadwalKoreksi] = useState<BarisJadwal[]>([]);
+  const [tenorKoreksi, setTenorKoreksi] = useState('1');
+  const [mulaiKoreksi, setMulaiKoreksi] = useState('');
+  const [bungaKoreksi, setBungaKoreksi] = useState(0);
+  const [catatanKoreksi, setCatatanKoreksi] = useState('');
+  const [alasanKoreksi, setAlasanKoreksi] = useState('');
+  const [koreksiErr, setKoreksiErr] = useState<string | null>(null);
+  const [koreksiBusy, setKoreksiBusy] = useState(false);
+  const koreksiBusyRef = useRef(false);
   /**
    * UI-A12: alasan pembatalan tinggal di state tab dan tidak dibuang saat
    * modal ditutup lewat latar/Escape/Tutup. Ref ini mengingat target terakhir
@@ -218,7 +234,22 @@ export function usePinjamanTab() {
   // UI-A23: flag sibuk gabungan untuk aksi daftar (buka jadwal, kartu utang);
   // selama simpan pinjaman, bayar angsuran, atau pembatalan berjalan, aksi
   // daftar mati dengan alasan jelas, bukan diabaikan diam-diam.
-  const sibukAksiDaftar = busy || bayarBusy || batalBusy || hapusBerjalanBusy;
+  const sibukAksiDaftar =
+    busy || bayarBusy || batalBusy || hapusBerjalanBusy || koreksiBusy;
+  // T-PJ08: angka turunan untuk modal koreksi (baris terkunci + sisa).
+  const pembayaranKoreksi = targetKoreksiJadwal
+    ? pembayaran[targetKoreksiJadwal.id]
+    : undefined;
+  const hitungKoreksi = targetKoreksiJadwal
+    ? hitungSisaKoreksi(targetKoreksiJadwal, pembayaranKoreksi)
+    : { sisa: 0, terkunci: [] as PinjamanAngsuran[] };
+  const keAwalKoreksi = hitungKoreksi.terkunci.reduce(
+    (maks, a) => Math.max(maks, a.ke),
+    0,
+  );
+  const tanggalMinKoreksi = targetKoreksiJadwal
+    ? tanggalMinimalKoreksi(targetKoreksiJadwal, pembayaranKoreksi)
+    : tanggalLokal();
   // UI-A24: flag dirty tab adalah derivasi isi form, bukan status yang diset
   // manual di banyak titik. Form pinjaman utama dihitung dari field-fieldnya
   // (formBerisiData); form bayar ikut dihitung hanya saat operator mengubah
@@ -1033,6 +1064,142 @@ export function usePinjamanTab() {
     }
   }
 
+  // T-PJ08 — koreksi rencana jadwal sisa setelah pembayaran.
+  function bukaKoreksiJadwal(p: Pinjaman): void {
+    if (!bolehKoreksiJadwalSisa(p, pembayaran[p.id])) return;
+    const { terkunci } = hitungSisaKoreksi(p, pembayaran[p.id]);
+    const idTerkunci = new Set(terkunci.map((a) => a.id));
+    const barisLama = (p.angsuran ?? [])
+      .filter((a) => !idTerkunci.has(a.id))
+      .map((a) => ({
+        ke: a.ke,
+        jatuh_tempo: a.jatuh_tempo,
+        pokok: a.pokok,
+        bunga: a.bunga,
+        catatan: a.catatan,
+      }));
+    setTargetKoreksiJadwal(p);
+    setJadwalKoreksi(barisLama);
+    setTenorKoreksi(String(barisLama.length || 1));
+    setMulaiKoreksi(barisLama[0]?.jatuh_tempo || tambahBulanUtc(tanggalLokal(), 1));
+    setBungaKoreksi(barisLama[0]?.bunga ?? 0);
+    setCatatanKoreksi('');
+    setAlasanKoreksi('');
+    setKoreksiErr(null);
+  }
+
+  function ubahJadwalKoreksi(i: number, patch: Partial<BarisJadwal>): void {
+    setJadwalKoreksi((rows) =>
+      rows.map((r, j) => (j === i ? { ...r, ...patch } : r)),
+    );
+    setKoreksiErr(null);
+  }
+
+  function tambahJadwalKoreksi(): void {
+    setJadwalKoreksi((rows) => {
+      const ke = rows.reduce((maks, r) => Math.max(maks, r.ke), keAwalKoreksi) + 1;
+      const tanggal =
+        rows[rows.length - 1]?.jatuh_tempo ||
+        mulaiKoreksi ||
+        tambahBulanUtc(tanggalLokal(), 1);
+      return [...rows, barisBaru(ke, tanggal)];
+    });
+    setKoreksiErr(null);
+  }
+
+  function hapusJadwalKoreksi(i: number): void {
+    setJadwalKoreksi((rows) => rows.filter((_, j) => j !== i));
+    setKoreksiErr(null);
+  }
+
+  /** Generator bantuan: pokok dibagi rata, sisanya ke baris terakhir. */
+  function terapkanKoreksiOtomatis(): void {
+    if (!targetKoreksiJadwal) return;
+    setKoreksiErr(null);
+    try {
+      const rows = buatJadwalKoreksiOtomatis({
+        sisa: hitungKoreksi.sisa,
+        tenor: Number(tenorKoreksi),
+        jatuhTempoPertama: mulaiKoreksi,
+        bunga: bungaKoreksi,
+        keAwal: keAwalKoreksi,
+      }).map((r) => ({ ...r, catatan: catatanKoreksi.trim() }));
+      setJadwalKoreksi(rows);
+    } catch (e) {
+      setKoreksiErr(pesanError(e));
+    }
+  }
+
+  function tutupKoreksiJadwal(): void {
+    if (koreksiBusy) return;
+    setTargetKoreksiJadwal(null);
+    setKoreksiErr(null);
+  }
+
+  async function simpanKoreksiJadwal(): Promise<void> {
+    if (!targetKoreksiJadwal || koreksiBusyRef.current) return;
+    const id = targetKoreksiJadwal.id;
+    const alasan = alasanKoreksi.trim();
+    setKoreksiErr(null);
+    if (!bolehKoreksiJadwalSisa(targetKoreksiJadwal, pembayaran[id])) {
+      setKoreksiErr(
+        'Jadwal sisa pinjaman ini tidak dapat dikoreksi. Muat ulang detail ' +
+          'pinjaman lalu periksa baris terkunci dan sisa pokok.',
+      );
+      return;
+    }
+    if (alasan.length < 5) {
+      setKoreksiErr('Alasan koreksi wajib diisi minimal 5 karakter.');
+      return;
+    }
+    const salah = validasiJadwalKoreksi({
+      jadwal: jadwalKoreksi,
+      sisa: hitungKoreksi.sisa,
+      keAwal: keAwalKoreksi,
+      tanggalMinimal: tanggalMinKoreksi,
+    });
+    if (salah) {
+      setKoreksiErr(salah);
+      return;
+    }
+
+    koreksiBusyRef.current = true;
+    setKoreksiBusy(true);
+    const jumlahBaris = keAwalKoreksi + jadwalKoreksi.length;
+    try {
+      const r = await api.pinjamanKoreksiJadwal({
+        id,
+        alasan,
+        jadwal: jadwalKoreksi.map((row) => ({
+          ke: row.ke,
+          jatuh_tempo: row.jatuh_tempo,
+          pokok: row.pokok,
+          bunga: row.bunga,
+          catatan: row.catatan.trim(),
+        })),
+      });
+      setTargetKoreksiJadwal(null);
+      setJadwalKoreksi([]);
+      setAlasanKoreksi('');
+      setKoreksiErr(null);
+      setInfo(
+        `Jadwal sisa ${r.pinjaman.kreditur} dikoreksi menjadi ${jumlahBaris} baris. ` +
+          'Hanya rencana yang berubah: jurnal, pembayaran, dan sisa pokok tetap.',
+      );
+      await refresh();
+      try {
+        await muatDetail(id);
+      } catch {
+        /* daftar sudah diperbarui; detail dimuat lagi saat dibuka */
+      }
+    } catch (e) {
+      setKoreksiErr(pesanError(e));
+    } finally {
+      koreksiBusyRef.current = false;
+      setKoreksiBusy(false);
+    }
+  }
+
   function toggleMutasiBulan(bulan: string): void {
     setMutasiBuka((prev) => ({ ...prev, [bulan]: !prev[bulan] }));
   }
@@ -1187,6 +1354,19 @@ export function usePinjamanTab() {
     alasanHapusBerjalan,
     hapusBerjalanErr,
     hapusBerjalanBusy,
+    targetKoreksiJadwal,
+    jadwalKoreksi,
+    tenorKoreksi,
+    mulaiKoreksi,
+    bungaKoreksi,
+    catatanKoreksi,
+    alasanKoreksi,
+    koreksiErr,
+    koreksiBusy,
+    sisaKoreksi: hitungKoreksi.sisa,
+    terkunciKoreksi: hitungKoreksi.terkunci,
+    keAwalKoreksi,
+    tanggalMinKoreksi,
     mutasiPinjamanId,
     mutasiTahun,
     mutasiBulan,
@@ -1229,6 +1409,11 @@ export function usePinjamanTab() {
     setMutasiBulan,
     setAlasanPembatalan,
     setAlasanHapusBerjalan,
+    setTenorKoreksi,
+    setMulaiKoreksi,
+    setBungaKoreksi,
+    setCatatanKoreksi,
+    setAlasanKoreksi,
     // aksi
     bukaWizard,
     tutupWizardMinta,
@@ -1254,6 +1439,13 @@ export function usePinjamanTab() {
     simpanPembatalan,
     bukaHapusBerjalan,
     simpanHapusBerjalan,
+    bukaKoreksiJadwal,
+    ubahJadwalKoreksi,
+    tambahJadwalKoreksi,
+    hapusJadwalKoreksi,
+    terapkanKoreksiOtomatis,
+    tutupKoreksiJadwal,
+    simpanKoreksiJadwal,
     toggleMutasiBulan,
     pilihKartuHutang,
     bukaRekonsiliasi,

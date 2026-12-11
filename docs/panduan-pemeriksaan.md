@@ -324,7 +324,8 @@ Buka **Pengaturan → Riwayat Audit**.
   - `jurnal` + ID jurnal: pembuatan jurnal, saldo awal, reversal, dan koreksi
     isi ulang untuk jurnal tersebut;
   - `panjar` + ID panjar: serah, close, dan pembatalan dokumen panjar;
-  - `pinjaman` + ID pinjaman: pembuatan, pencairan, dan pembayaran angsuran;
+  - `pinjaman` + ID pinjaman: pembuatan, pencairan, pembayaran angsuran,
+    pembatalan, hapus pinjaman berjalan, dan koreksi jadwal sisa;
   - `tutup_buku` + tahun (mis. `2026`): tutup dan tutup ulang tahun itu;
   - `akun` + kode 4 digit: tambah, ubah nama, aktif/nonaktif akun.
 - Referensi dicocokkan **persis** (ID `j-1` tidak ikut mengambil `j-10`), dan
@@ -334,9 +335,27 @@ Buka **Pengaturan → Riwayat Audit**.
 - Klik **Lihat** untuk melihat data sebelum/sesudah dan referensi objek.
 - Aksi penting yang harus muncul: pembuatan jurnal, `REVERSAL`,
   `KOREKSI-ISI-ULANG`, `KOREKSI-SALDO-AWAL`, `TUTUP`/`TUTUP-ULANG`,
-  `SALDO-AWAL`, `PANJAR`/`PANJAR-BATAL`, `BACKUP`/`RESTORE`, dan perubahan
-  `PENGATURAN`.
+  `SALDO-AWAL`, `PANJAR`/`PANJAR-BATAL`, `PINJAMAN-JADWAL-KOREKSI`,
+  `BACKUP`/`RESTORE`, dan perubahan `PENGATURAN`.
 - Audit tidak pernah menyimpan PIN, salt, atau hash PIN.
+
+**Cara membaca `PINJAMAN-JADWAL-KOREKSI <id>`.** Aksi ini menandai koreksi
+**rencana** jadwal sisa pinjaman, bukan koreksi uang atau jurnal. Kolom alasan
+memuat alasan operator (minimal 5 karakter). `data_lama_json` berisi
+`tenor_bulan` dan seluruh baris `angsuran` sebelum koreksi; `data_baru_json`
+berisi `tenor_bulan`, seluruh baris sesudah koreksi, dan `outstanding` saat itu.
+Periksa bahwa:
+
+- `outstanding` pada `data_baru_json` sama dengan outstanding sebelum koreksi
+  (koreksi rencana tidak boleh mengubah sisa pokok);
+- total pokok seluruh baris sesudah = `sisa_pokok_awal` pinjaman;
+- jumlah baris sesudah = `tenor_bulan` baru;
+- tidak ada jurnal baru dengan tanggal/waktu yang sama — jurnal pembayaran dan
+  pencairan tetap seperti sebelumnya.
+
+Baris yang sudah pernah menerima pembayaran (termasuk pembayaran yang
+dibatalkan) harus tetap ada dengan `id` yang sama di kedua snapshot. Bila tidak,
+itu bukan koreksi rencana yang sah dan perlu diperiksa lebih lanjut.
 
 Gunakan audit untuk menjawab: siapa/apa yang berubah, kapan, dan dengan alasan
 apa. Audit tidak boleh dihapus dari UI.

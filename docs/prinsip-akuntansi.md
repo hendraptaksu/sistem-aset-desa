@@ -258,6 +258,19 @@ Modul pinjaman LPD memisahkan **jadwal** dari **jurnal**:
   `PINJAMAN_OUTSTANDING_NOL_ANGSURAN_BELUM_LUNAS` — temuan kontrol **non-blok**
   yang tidak memblokir kunci periode, agar tidak pernah lolos diam-diam.
 
+- **Koreksi jadwal sisa (T-PJ08)** hanya memperbaiki **rencana**, bukan
+  realisasi. Baris `pinjaman_angsuran` yang belum pernah menerima pembayaran
+  (tidak punya baris `pinjaman_bayar`, termasuk yang dibatalkan) boleh diganti;
+  baris yang sudah tersentuh pembayaran terkunci karena FK
+  `pinjaman_bayar.angsuran_id` tidak memakai cascade. Sisa pokok yang dibagi
+  ulang = `outstanding − Σ sisa_pokok baris terkunci`, dan
+  `pinjaman.tenor_bulan` disamakan dengan jumlah seluruh baris. Jurnal,
+  `pinjaman_bayar`, akun 2050, Saldo Awal, `pokok_awal`, dan `sisa_pokok_awal`
+  **tidak disentuh** sehingga outstanding dan seluruh laporan periode lampau
+  tidak berubah. Total pokok seluruh baris setelah koreksi tetap sama dengan
+  `sisa_pokok_awal`. Setiap koreksi menulis audit `PINJAMAN-JADWAL-KOREKSI`
+  berisi alasan dan snapshot jadwal sebelum/sesudah dalam transaksi yang sama.
+
 Rekonsiliasi 2050 vs jadwal bersifat baca-saja: membandingkan outstanding GL
 dari jurnal tertaut dengan sisa jadwal, tanpa koreksi otomatis dan tanpa
 menyimpan saldo. Batas, rumus, dan validasi input dijelaskan di `docs/skema.md`.

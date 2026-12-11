@@ -1963,6 +1963,276 @@ export function batalkanPinjaman(
   return batalkanCatatanPinjaman(db, 'pencairan', input, opsi);
 }
 
+export type JadwalKoreksiPinjamanInput = {
+  ke: number;
+  jatuh_tempo?: string;
+  /** Alias camelCase untuk pemanggil UI/test. */
+  jatuhTempo?: string;
+  pokok: number;
+  bunga: number;
+  catatan?: string;
+};
+
+/** T-PJ08 — koreksi rencana jadwal sisa setelah ada pembayaran. */
+export type KoreksiJadwalSisaPinjamanInput = {
+  id: string;
+  /** Alasan operator; minimal 5 karakter agar koreksi dapat diaudit. */
+  alasan: string;
+  /** Baris pengganti untuk seluruh baris yang belum menerima pembayaran. */
+  jadwal: JadwalKoreksiPinjamanInput[];
+};
+
+export type HasilKoreksiJadwalSisaPinjaman = HasilPinjaman & {
+  pinjaman?: Pinjaman;
+};
+
+/**
+ * T-PJ08 — koreksi **rencana** jadwal sisa pinjaman yang sudah menerima
+ * pembayaran.
+ *
+ * Hanya baris `pinjaman_angsuran` yang belum punya `pinjaman_bayar` sama sekali
+ * (termasuk yang dibatalkan) yang boleh dihapus/diganti. Baris yang sudah
+ * tersentuh pembayaran bersifat terkunci karena FK `pinjaman_bayar.angsuran_id`
+ * tidak memakai cascade; sisa pokoknya tetap dihitung.
+ *
+ * Yang berubah hanya rencana: `pinjaman_angsuran` diganti dan
+ * `pinjaman.tenor_bulan` disamakan dengan jumlah baris total. Jurnal,
+ * `pinjaman_bayar`, akun 2050, Saldo Awal, `pokok_awal`, dan `sisa_pokok_awal`
+ * tidak disentuh sehingga outstanding tetap. Total pokok seluruh baris setelah
+ * koreksi selalu sama dengan `sisa_pokok_awal`.
+ */
+export function koreksiJadwalSisaPinjaman(
+  db: Database.Database,
+  input: KoreksiJadwalSisaPinjamanInput,
+): HasilKoreksiJadwalSisaPinjaman {
+  try {
+    return db.transaction((): HasilKoreksiJadwalSisaPinjaman => {
+      const data = (input ?? {}) as KoreksiJadwalSisaPinjamanInput;
+      const id = teks(data.id);
+      const alasan = teks(data.alasan);
+      if (!id) return gagal('ID pinjaman wajib diisi.');
+      if (alasan.length < 5)
+        return gagal('Alasan koreksi wajib diisi minimal 5 karakter.');
+
+      const pinjaman = getPinjaman(db, id);
+      if (!pinjaman) return gagal('Pinjaman tidak ditemukan.');
+      if (pinjaman.status === 'DIBATALKAN')
+        return gagal('Pinjaman sudah dibatalkan; jadwal sisa tidak dapat dikoreksi.');
+
+      const outstanding = pinjaman.outstanding ?? 0;
+      if (outstanding <= 0)
+        return gagal(
+          'Sisa pokok pinjaman sudah 0 (lunas); tidak ada rencana sisa yang dapat dikoreksi.',
+        );
+
+      const pembayaran = daftarPembayaran(db, id);
+      // Pembayaran tanpa jadwal membuat alokasi rencana sisa ambigu: pokoknya
+      // sudah mengurangi outstanding tetapi tidak bisa dipetakan ke baris.
+      if (pembayaran.some((p) => !p.dibatalkan && p.angsuran_id === null))
+        return gagal(
+          'Ada pembayaran aktif tanpa angsuran (angsuran_id kosong). Tautkan ' +
+            'pembayaran itu ke baris jadwal atau benahi catatannya lebih dulu ' +
+            'agar alokasi sisa jadwal tidak ambigu.',
+        );
+
+      const angsuran = pinjaman.angsuran ?? [];
+      const idTerkunci = new Set(
+        pembayaran
+          .map((p) => p.angsuran_id)
+          .filter((n): n is number => n !== null),
+      );
+      const terkunci = angsuran.filter((a) => idTerkunci.has(a.id));
+      const dapatDiganti = angsuran.filter((a) => !idTerkunci.has(a.id));
+
+      if (dapatDiganti.length === 0) {
+        if (terkunci.length > 0)
+          return gagal(
+            'Seluruh baris jadwal sudah pernah menerima pembayaran sehingga terkunci. ' +
+              'Koreksi rencana sisa tidak dapat dilakukan dari aplikasi; hubungi ' +
+              'akuntan pendamping untuk pembetulan lebih lanjut.',
+          );
+        return gagal('Pinjaman tidak memiliki baris jadwal yang dapat diganti.');
+      }
+
+      const keTerkunciTerakhir = terkunci.reduce(
+        (maks, a) => Math.max(maks, a.ke),
+        0,
+      );
+      const penghalang = dapatDiganti.filter((a) => a.ke < keTerkunciTerakhir);
+      if (penghalang.length > 0)
+        return gagal(
+          `Baris jadwal ke-${penghalang.map((a) => a.ke).join(', ')} belum menerima ` +
+            `pembayaran tetapi berada sebelum baris terkunci terakhir (ke-${keTerkunciTerakhir}). ` +
+            'Koreksi hanya boleh mengganti baris di akhir jadwal; benahi catatan ' +
+            'pembayaran lebih dulu.',
+        );
+
+      // Sisa pokok baris terkunci tetap menjadi bagian rencana; hanya sisa
+      // setelah baris terkunci yang boleh dibagi ulang ke baris baru.
+      const sisa = outstanding - terkunci.reduce((s, a) => s + (a.sisa_pokok ?? 0), 0);
+      if (sisa <= 0)
+        return gagal(
+          'Sisa pokok setelah baris terkunci sudah 0; tidak ada rencana yang dapat dikoreksi.',
+        );
+
+      const jadwalMentah = data.jadwal;
+      const jadwal: {
+        ke: number;
+        jatuh_tempo: string;
+        pokok: number;
+        bunga: number;
+        catatan: string;
+      }[] = [];
+      const errors: string[] = [];
+      if (!Array.isArray(jadwalMentah) || jadwalMentah.length === 0) {
+        errors.push('Jadwal koreksi wajib berisi minimal satu baris.');
+      } else {
+        const hariIni = tanggalLokal();
+        const jatuhTempoTerkunciTerakhir = terkunci.reduce(
+          (maks, a) => (a.jatuh_tempo > maks ? a.jatuh_tempo : maks),
+          '',
+        );
+        let keSebelumnya = keTerkunciTerakhir;
+        let tanggalSebelumnya = '';
+        for (let i = 0; i < jadwalMentah.length; i += 1) {
+          const it = (jadwalMentah[i] ?? {}) as JadwalKoreksiPinjamanInput;
+          const label = `Jadwal koreksi baris ${i + 1}`;
+          const ke = it.ke;
+          if (!isInt(ke) || ke <= 0) {
+            errors.push(`${label}: nomor ke harus bilangan bulat lebih dari 0.`);
+          } else if (ke <= keSebelumnya) {
+            errors.push(
+              `${label}: nomor ke harus naik dan tidak boleh ganda ` +
+                `(${ke} setelah ${keSebelumnya}).`,
+            );
+          } else {
+            keSebelumnya = ke;
+          }
+
+          const jatuhTempo = teks(it.jatuh_tempo ?? it.jatuhTempo);
+          if (!tanggalKalenderValid(jatuhTempo)) {
+            errors.push(`${label}: tanggal jatuh tempo tidak valid (YYYY-MM-DD).`);
+          } else {
+            if (i === 0) {
+              if (jatuhTempo < hariIni)
+                errors.push(
+                  `${label}: tanggal jatuh tempo ${jatuhTempo} tidak boleh sebelum hari ini (${hariIni}).`,
+                );
+              if (
+                jatuhTempoTerkunciTerakhir &&
+                jatuhTempo < jatuhTempoTerkunciTerakhir
+              )
+                errors.push(
+                  `${label}: tanggal jatuh tempo ${jatuhTempo} tidak boleh sebelum ` +
+                    `jatuh tempo terakhir baris terkunci (${jatuhTempoTerkunciTerakhir}).`,
+                );
+            }
+            if (tanggalSebelumnya && jatuhTempo < tanggalSebelumnya) {
+              errors.push(
+                `${label}: tanggal jatuh tempo tidak boleh mundur dari baris sebelumnya (${tanggalSebelumnya}).`,
+              );
+            } else {
+              tanggalSebelumnya = jatuhTempo;
+            }
+          }
+
+          if (!isInt(it.pokok) || it.pokok < 0)
+            errors.push(`${label}: pokok harus bilangan bulat ≥ 0 (satuan sen).`);
+          if (!isInt(it.bunga) || it.bunga < 0)
+            errors.push(`${label}: bunga harus bilangan bulat ≥ 0 (satuan sen).`);
+          if (
+            isInt(it.pokok) &&
+            isInt(it.bunga) &&
+            it.pokok === 0 &&
+            it.bunga === 0
+          )
+            errors.push(
+              `${label}: pokok dan bunga tidak boleh sama-sama 0; baris tanpa kewajiban bukan angsuran.`,
+            );
+
+          jadwal.push({
+            ke: Number(ke),
+            jatuh_tempo: jatuhTempo,
+            pokok: Number(it.pokok),
+            bunga: Number(it.bunga),
+            catatan: teks(it.catatan),
+          });
+        }
+
+        if (
+          jadwal.every((r) => isInt(r.pokok)) &&
+          jadwal.reduce((s, r) => s + r.pokok, 0) !== sisa
+        ) {
+          const total = jadwal.reduce((s, r) => s + r.pokok, 0);
+          errors.push(
+            `Total pokok jadwal koreksi (${formatRp(total)}) harus sama dengan ` +
+              `sisa pokok setelah baris terkunci (${formatRp(sisa)}).`,
+          );
+        }
+      }
+
+      if (errors.length > 0) return gagal(errors);
+
+      const lama = {
+        tenor_bulan: pinjaman.tenor_bulan,
+        angsuran: angsuran.map((a) => ({
+          id: a.id,
+          ke: a.ke,
+          jatuh_tempo: a.jatuh_tempo,
+          pokok: a.pokok,
+          bunga: a.bunga,
+          catatan: a.catatan,
+          status: a.status,
+          sisa_pokok: a.sisa_pokok ?? 0,
+        })),
+      };
+      const tenorBaru = terkunci.length + jadwal.length;
+
+      const hapus = db.prepare(
+        'DELETE FROM pinjaman_angsuran WHERE pinjaman_id = ? AND id = ?',
+      );
+      for (const a of dapatDiganti) hapus.run(id, a.id);
+
+      const ins = db.prepare(
+        `INSERT INTO pinjaman_angsuran
+           (pinjaman_id, ke, jatuh_tempo, pokok, bunga, catatan)
+         VALUES (?, ?, ?, ?, ?, ?)`,
+      );
+      for (const r of jadwal)
+        ins.run(id, r.ke, r.jatuh_tempo, r.pokok, r.bunga, r.catatan);
+
+      db.prepare('UPDATE pinjaman SET tenor_bulan = ? WHERE id = ?').run(
+        tenorBaru,
+        id,
+      );
+
+      const sesudah = getPinjaman(db, id);
+      if (!sesudah) throw new Error('Pinjaman hilang setelah koreksi jadwal.');
+
+      catatAudit(db, {
+        aksi: `PINJAMAN-JADWAL-KOREKSI ${id}`,
+        alasan,
+        lama,
+        baru: {
+          tenor_bulan: tenorBaru,
+          angsuran: sesudah.angsuran ?? [],
+          outstanding: sesudah.outstanding ?? 0,
+        },
+        ref_type: 'pinjaman',
+        ref_id: id,
+      });
+
+      return { ...kosong, boleh: true, tersimpan: true, pinjaman: sesudah };
+    })();
+  } catch (e) {
+    return gagal(
+      `Koreksi jadwal pinjaman gagal disimpan: ${
+        e instanceof Error ? e.message : String(e)
+      }`,
+    );
+  }
+}
+
 export type HapusPinjamanBerjalanInput = { id: string; alasan: string };
 
 /** Snapshot lengkap sebelum hard delete; disimpan di audit `PINJAMAN-HAPUS`. */

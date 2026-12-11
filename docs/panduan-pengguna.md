@@ -293,8 +293,9 @@ ditandai **Saldo awal** dan tidak memiliki jurnal pencairan.
 3. Halaman detail memuat kreditur, status (aktif/dibatalkan/lunas), tanggal
    mulai, pokok awal/sisa, sumber jurnal, **Jadwal angsuran** beserta
    status/sisa per baris, **Riwayat pembayaran**, serta tindakan **Bayar
-   Angsuran**, **Batalkan catatan pencairan**, **Hapus pinjaman berjalan**, dan
-   **Batalkan catatan pembayaran** sesuai kondisinya.
+   Angsuran**, **Koreksi jadwal sisa**, **Batalkan catatan pencairan**,
+   **Hapus pinjaman berjalan**, dan **Batalkan catatan pembayaran** sesuai
+   kondisinya.
 4. Klik **← Daftar Pinjaman** untuk kembali. Filter dan posisi gulir daftar
    dipertahankan. Tautan **Lihat kartu utang pinjaman ini** memindahkan ke
    sub-tab **Laporan** dengan pinjaman tersebut terpilih.
@@ -340,6 +341,46 @@ dibatalkan, masukkan kembali pembayaran yang benar melalui **Bayar Angsuran**.
 > yang benar secara terpisah. Pencairan baru hanya dapat dibatalkan bila belum
 > ada pembayaran aktif yang terkait. Pinjaman **Sudah berjalan** tidak memiliki
 > jurnal pencairan baru untuk dibatalkan.
+
+#### Mengoreksi jadwal sisa setelah ada pembayaran
+
+Gunakan tombol **Koreksi jadwal sisa** di halaman detail bila tenor atau nominal
+rencana angsuran ternyata salah, misalnya tenor masih tebakan saat pinjaman
+**Sudah berjalan** dicatat. Tombol hanya tampil bila koreksi memang aman
+dilakukan.
+
+1. Buka detail pinjaman, lalu klik **Koreksi jadwal sisa**.
+2. Modal menampilkan **baris terkunci** — baris yang sudah pernah menerima
+   pembayaran (termasuk pembayaran yang dibatalkan) — secara read-only. Baris
+   inilah yang tidak boleh diubah atau dihapus.
+3. Isi baris pengganti dengan salah satu cara:
+   - **Isi tabel dari tenor**: isi tenor sisa (1–360 bulan), **jatuh tempo
+     pertama**, bunga per angsuran, dan catatan opsional, lalu klik
+     **Isi tabel dari tenor**. Generator hanya bantuan: pokok sisa dibagi rata
+     ke Rupiah penuh dan sisa pembulatan masuk baris terakhir.
+   - **Tabel manual**: ubah nomor ke, jatuh tempo, pokok, bunga, dan catatan
+     per baris, atau tambah/hapus baris.
+4. Periksa angka **Sisa pokok setelah baris terkunci** dan pastikan **total
+   pokok baris baru** sama. Tombol simpan nonaktif selama total belum cocok.
+5. Isi **alasan koreksi** minimal 5 karakter, lalu klik **Simpan koreksi
+   jadwal**.
+
+Batasan yang perlu dipahami:
+
+- Koreksi hanya menyentuh **rencana** (`pinjaman_angsuran` dan `tenor_bulan`).
+  Jurnal, catatan pembayaran, akun `2050`, Saldo Awal, `pokok_awal`, dan
+  `sisa_pokok_awal` tidak berubah; **sisa pokok (outstanding) tetap**.
+- Total pokok seluruh baris setelah koreksi tetap sama dengan `sisa_pokok_awal`.
+- Jatuh tempo baris baru wajib **≥ hari ini** dan **≥ jatuh tempo terakhir
+  baris terkunci**; tanggal tidak boleh mundur antarbaris.
+- Nomor `ke` baris baru harus lanjut setelah baris terkunci terakhir.
+- Koreksi ditolak bila seluruh baris sudah pernah menerima pembayaran, bila ada
+  baris yang belum dibayar tetapi berada **sebelum** baris terkunci (lubang di
+  tengah), atau bila ada pembayaran aktif tanpa jadwal (`angsuran_id` kosong).
+  Untuk kasus terakhir, tautkan/benahi pembayaran itu lebih dulu; untuk kasus
+  semua baris terkunci, hubungi akuntan pendamping.
+- Setiap koreksi dicatat sebagai audit `PINJAMAN-JADWAL-KOREKSI` beserta alasan
+  dan snapshot jadwal sebelum/sesudah.
 
 #### Kartu utang / mutasi bulanan
 

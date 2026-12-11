@@ -681,6 +681,101 @@ export function validasiBentukHapusPinjamanBerjalan(
   return { ok: true, input: { id: id.nilai, alasan: alasan.nilai } };
 }
 
+export type BentukKoreksiJadwalPinjaman = {
+  id: string;
+  alasan: string;
+  jadwal: {
+    ke: number;
+    jatuh_tempo: string;
+    pokok: number;
+    bunga: number;
+    catatan: string;
+  }[];
+};
+
+/**
+ * T-PJ08: normalisasi input `pinjaman:koreksi-jadwal`. Validasi ini hanya
+ * memeriksa bentuk/tipe aman; guard bisnis (baris terkunci, sisa pokok, tanggal
+ * minimal, total pokok) tetap ditegakkan repository di main.
+ */
+export function validasiBentukKoreksiJadwalPinjaman(
+  nilai: unknown,
+): HasilBentuk<BentukKoreksiJadwalPinjaman> {
+  if (!objek(nilai))
+    return { ok: false, error: 'Data koreksi jadwal pinjaman tidak lengkap.' };
+  const id = teksOpsional(nilai.id, 'ID pinjaman', 200);
+  if (!id.ok) return id;
+  if (!id.nilai)
+    return { ok: false, error: 'Pinjaman yang dikoreksi wajib dipilih.' };
+
+  const alasan = teksOpsional(nilai.alasan, 'Alasan koreksi', 1000);
+  if (!alasan.ok) return alasan;
+  if (alasan.nilai.length < 5)
+    return { ok: false, error: 'Alasan koreksi wajib diisi minimal 5 karakter.' };
+
+  if (!Array.isArray(nilai.jadwal))
+    return { ok: false, error: 'Jadwal koreksi tidak lengkap.' };
+  if (nilai.jadwal.length === 0)
+    return { ok: false, error: 'Jadwal koreksi wajib berisi minimal satu baris.' };
+  if (nilai.jadwal.length > 360)
+    return { ok: false, error: 'Jadwal koreksi maksimal 360 baris.' };
+
+  const jadwal: BentukKoreksiJadwalPinjaman['jadwal'] = [];
+  for (let i = 0; i < nilai.jadwal.length; i += 1) {
+    const it = nilai.jadwal[i];
+    const label = `Jadwal koreksi baris ${i + 1}`;
+    if (!objek(it)) return { ok: false, error: `${label}: data tidak valid.` };
+
+    const ke = it.ke;
+    if (typeof ke !== 'number' || !Number.isSafeInteger(ke) || ke <= 0)
+      return {
+        ok: false,
+        error: `${label}: nomor ke harus bilangan bulat lebih dari 0.`,
+      };
+
+    const jatuhTempo = teksOpsional(
+      it.jatuh_tempo ?? it.jatuhTempo,
+      'Jatuh tempo',
+      10,
+    );
+    if (!jatuhTempo.ok) return jatuhTempo;
+    if (!tanggalKalenderValid(jatuhTempo.nilai))
+      return {
+        ok: false,
+        error: `${label}: tanggal jatuh tempo tidak valid (YYYY-MM-DD).`,
+      };
+
+    const pokok = it.pokok;
+    if (typeof pokok !== 'number' || !Number.isSafeInteger(pokok) || pokok < 0)
+      return {
+        ok: false,
+        error: `${label}: pokok harus bilangan bulat ≥ 0 (satuan sen).`,
+      };
+    const bunga = it.bunga;
+    if (typeof bunga !== 'number' || !Number.isSafeInteger(bunga) || bunga < 0)
+      return {
+        ok: false,
+        error: `${label}: bunga harus bilangan bulat ≥ 0 (satuan sen).`,
+      };
+
+    const catatan = teksOpsional(it.catatan, `${label}: catatan`, 500);
+    if (!catatan.ok) return catatan;
+
+    jadwal.push({
+      ke,
+      jatuh_tempo: jatuhTempo.nilai,
+      pokok,
+      bunga,
+      catatan: catatan.nilai,
+    });
+  }
+
+  return {
+    ok: true,
+    input: { id: id.nilai, alasan: alasan.nilai, jadwal },
+  };
+}
+
 // ---------------------------------------------------------------------------
 // Bentuk filter kartu hutang / mutasi pinjaman LPD (DB-16e)
 // ---------------------------------------------------------------------------

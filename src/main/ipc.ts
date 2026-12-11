@@ -61,6 +61,7 @@ import {
   batalkanPinjaman,
   getPinjaman,
   hapusPinjamanBerjalan,
+  koreksiJadwalSisaPinjaman,
   listPinjamanBayar,
   laporanMutasiPinjaman,
   listPinjaman,
@@ -130,6 +131,7 @@ import {
   validasiBentukPinjamanBayar,
   validasiBentukPembatalanPinjaman,
   validasiBentukHapusPinjamanBerjalan,
+  validasiBentukKoreksiJadwalPinjaman,
   validasiBentukPinjamanMutasi,
   validasiBentukPinjamanRekonsiliasi,
   validasiBentukPinjamanSimpan,
@@ -1527,6 +1529,28 @@ export function registerIpc(deps: IpcDeps): void {
         pinjaman_id: bentuk.input.id,
         snapshot: hasil.snapshot,
       });
+    } catch (e) {
+      return fail(pesanError(e, GAGAL_PINJAMAN));
+    }
+  });
+
+  // T-PJ08: koreksi rencana jadwal sisa setelah ada pembayaran. Guard baris
+  // terkunci/sisa/tanggal ditangani DB layer; IPC menormalkan bentuk input.
+  daftarkan('pinjaman:koreksi-jadwal', (_e, input: unknown) => {
+    try {
+      const k = perluBuka();
+      if (k) return fail(k);
+      const bentuk = validasiBentukKoreksiJadwalPinjaman(input);
+      if (!bentuk.ok) return fail(bentuk.error);
+      const hasil = koreksiJadwalSisaPinjaman(deps.db(), bentuk.input);
+      if (!hasil.tersimpan || !hasil.pinjaman) {
+        const pesan =
+          pesanValidasi(hasil.errors) ||
+          pesanValidasi(hasil.peringatan) ||
+          'Jadwal sisa pinjaman gagal dikoreksi.';
+        return fail(pesan);
+      }
+      return ok({ pinjaman: hasil.pinjaman });
     } catch (e) {
       return fail(pesanError(e, GAGAL_PINJAMAN));
     }

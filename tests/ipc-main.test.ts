@@ -23,6 +23,8 @@ import {
   type IpcDeps,
 } from '../src/main/ipc.js';
 import { kunciLagi, operasiPanjangAktif, sesi } from '../src/main/kunci.js';
+import { tambahBulanUtc } from '../src/core/pinjamanAngsuran.js';
+import { tanggalLokal } from '../src/utils/tanggal.js';
 
 type Handler = (event: unknown, ...args: any[]) => unknown;
 
@@ -223,6 +225,7 @@ const CHANNEL_IPC = [
   'pinjaman:batal',
   'pinjaman:detail',
   'pinjaman:hapus',
+  'pinjaman:koreksi-jadwal',
   'pinjaman:list',
   'pinjaman:mutasi',
   'pinjaman:pembayaran',
@@ -240,11 +243,11 @@ const CHANNEL_IPC = [
 ];
 
 describe('P2-7 — registrasi handler IPC', () => {
-  it('mendaftarkan seluruh 71 channel lewat deps.handle', () => {
+  it('mendaftarkan seluruh 72 channel lewat deps.handle', () => {
     const env = buatEnv();
-    expect(env.handlers.size).toBe(71);
+    expect(env.handlers.size).toBe(72);
     expect([...env.handlers.keys()].sort()).toEqual([...CHANNEL_IPC].sort());
-    expect(CHANNEL_IPC).toHaveLength(71);
+    expect(CHANNEL_IPC).toHaveLength(72);
   });
 
   it('DB-31: channel rekonsiliasi bank sudah tidak terdaftar', () => {
@@ -2638,6 +2641,89 @@ describe('DB-16c — IPC pinjaman LPD', () => {
       jurnal_batal_id: batalPencairan.data.jurnal.id,
       outstanding: 0,
     });
+  });
+
+  it('T-PJ08: pinjaman:koreksi-jadwal mengganti rencana sisa tanpa menyentuh jurnal', async () => {
+    const env = buatEnv();
+    const awal = await env.panggil('saldo-awal:posting', {
+      tanggal: '2026-01-01',
+      saldo: [{ akun_kode: '1001', nominal: 10_000_000 }],
+    });
+    expect(awal.ok, awal.error).toBe(true);
+    const simpan = await env.panggil('pinjaman:simpan', {
+      mode: 'PENCAIRAN',
+      kreditur: 'LPD IPC Jadwal',
+      tanggal: '2026-01-02',
+      akunKas: '1014',
+      akunBunga: '5063',
+      pokok: 10_000_000,
+      angsuran: [
+        { ke: 1, jatuh_tempo: '2026-02-01', pokok: 5_000_000, bunga: 0 },
+        { ke: 2, jatuh_tempo: '2026-03-01', pokok: 5_000_000, bunga: 0 },
+      ],
+    });
+    expect(simpan.ok, simpan.error).toBe(true);
+    const p = simpan.data.pinjaman;
+
+    const bayar = await env.panggil('pinjaman:bayar', {
+      pinjamanId: p.id,
+      angsuranId: p.angsuran[0].id,
+      tanggal: tanggalLokal(),
+      akunKas: '1014',
+      pokok: 5_000_000,
+      bunga: 0,
+    });
+    expect(bayar.ok, bayar.error).toBe(true);
+    const jurnalSebelum = (await env.panggil('jurnal:list', {})).data.length;
+
+    const mulai = tambahBulanUtc(tanggalLokal(), 1);
+    const jadwalBaru = [
+      { ke: 2, jatuh_tempo: mulai, pokok: 2_500_000, bunga: 0, catatan: 'baru 1' },
+      {
+        ke: 3,
+        jatuh_tempo: tambahBulanUtc(mulai, 1),
+        pokok: 2_500_000,
+        bunga: 0,
+        catatan: 'baru 2',
+      },
+    ];
+
+    const alasanPendek = await env.panggil('pinjaman:koreksi-jadwal', {
+      id: p.id,
+      alasan: 'x',
+      jadwal: jadwalBaru,
+    });
+    expect(alasanPendek.ok).toBe(false);
+    expect(alasanPendek.error).toMatch(/minimal 5 karakter/i);
+
+    const totalSalah = await env.panggil('pinjaman:koreksi-jadwal', {
+      id: p.id,
+      alasan: 'Mencoba total yang tidak cocok',
+      jadwal: [jadwalBaru[0], { ...jadwalBaru[1], pokok: 1_000_000 }],
+    });
+    expect(totalSalah.ok).toBe(false);
+    expect(totalSalah.error).toMatch(/total pokok/i);
+
+    const hasil = await env.panggil('pinjaman:koreksi-jadwal', {
+      id: p.id,
+      alasan: 'Sisa jadwal disepakati dua angsuran',
+      jadwal: jadwalBaru,
+    });
+    expect(hasil.ok, hasil.error).toBe(true);
+    expect(hasil.data.pinjaman).toMatchObject({
+      id: p.id,
+      tenor_bulan: 3,
+      outstanding: 5_000_000,
+    });
+    expect(hasil.data.pinjaman.angsuran).toHaveLength(3);
+    expect(hasil.data.pinjaman.angsuran[0].id).toBe(p.angsuran[0].id);
+    expect(hasil.data.pinjaman.angsuran[2]).toMatchObject({
+      ke: 3,
+      pokok: 2_500_000,
+      catatan: 'baru 2',
+    });
+    // Tidak ada jurnal baru dari koreksi rencana.
+    expect((await env.panggil('jurnal:list', {})).data.length).toBe(jurnalSebelum);
   });
 });
 

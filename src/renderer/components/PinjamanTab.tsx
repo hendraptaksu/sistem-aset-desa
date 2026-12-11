@@ -22,6 +22,7 @@ import { LaporanPinjaman } from './pinjaman/LaporanPinjaman.js';
 import { RingkasanPinjaman } from './pinjaman/RingkasanPinjaman.js';
 import { ModalPembatalan } from './pinjaman/ModalPembatalan.js';
 import { ModalHapusBerjalan } from './pinjaman/ModalHapusBerjalan.js';
+import { ModalKoreksiJadwal } from './pinjaman/ModalKoreksiJadwal.js';
 import { WizardPinjaman } from './pinjaman/WizardPinjaman.js';
 import { BayarAngsuranModal } from './pinjaman/BayarAngsuranModal.js';
 import { usePinjamanTab } from './pinjaman/usePinjamanTab.js';
@@ -249,10 +250,12 @@ export function PinjamanTab() {
             bayarBusy={p.bayarBusy}
             batalBusy={p.batalBusy}
             hapusBerjalanBusy={p.hapusBerjalanBusy}
+            koreksiBusy={p.koreksiBusy}
             onTutup={tutupDetail}
             onMulaiBayar={p.mulaiBayar}
             onBukaPembatalan={p.bukaPembatalan}
             onBukaHapusBerjalan={p.bukaHapusBerjalan}
+            onBukaKoreksiJadwal={p.bukaKoreksiJadwal}
             onLihatKartuUtang={bukaKartuHutang}
           />
         ) : (
@@ -408,6 +411,34 @@ export function PinjamanTab() {
           onTutup={p.tutupHapusBerjalan}
           onAlasan={p.setAlasanHapusBerjalan}
           onSimpan={p.simpanHapusBerjalan}
+        />
+      )}
+      {p.targetKoreksiJadwal && (
+        <ModalKoreksiJadwal
+          target={p.targetKoreksiJadwal}
+          terkunci={p.terkunciKoreksi}
+          sisa={p.sisaKoreksi}
+          keAwal={p.keAwalKoreksi}
+          tanggalMinimal={p.tanggalMinKoreksi}
+          jadwal={p.jadwalKoreksi}
+          tenor={p.tenorKoreksi}
+          mulai={p.mulaiKoreksi}
+          bunga={p.bungaKoreksi}
+          catatan={p.catatanKoreksi}
+          alasan={p.alasanKoreksi}
+          err={p.koreksiErr}
+          busy={p.koreksiBusy}
+          onTutup={p.tutupKoreksiJadwal}
+          onTenor={p.setTenorKoreksi}
+          onMulai={p.setMulaiKoreksi}
+          onBunga={p.setBungaKoreksi}
+          onCatatan={p.setCatatanKoreksi}
+          onAlasan={p.setAlasanKoreksi}
+          onUbahBaris={p.ubahJadwalKoreksi}
+          onTambahBaris={p.tambahJadwalKoreksi}
+          onHapusBaris={p.hapusJadwalKoreksi}
+          onGenerate={p.terapkanKoreksiOtomatis}
+          onSimpan={p.simpanKoreksiJadwal}
         />
       )}
       <SaldoAwalGuard
