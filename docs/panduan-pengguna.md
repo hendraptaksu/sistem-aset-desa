@@ -408,8 +408,10 @@ Tidak ada daftar pihak/debitur; tulis nama pihak di **Keterangan**.
    pendapatan lagi karena pendapatan sudah diakui pada langkah 1.
 3. Pembayaran sebagian juga boleh. Setiap pelunasan mengurangi saldo `1050`;
    sisanya tetap terlihat di Buku Besar dan Neraca.
-4. Pembentukan piutang tidak mengubah kas. Pelunasan tampil di Arus Kas
-   kelompok **Investasi** karena `1050` adalah aset non-kas.
+4. Pembentukan piutang tidak mengubah kas. Pelunasan/setoran `1050` tampil di
+   Arus Kas kelompok **Operasi**, karena pada instalasi ini `1050` dipakai untuk
+   kas belum disetor dari pendapatan operasional. Total kas dan saldo akhir
+   tidak berubah oleh klasifikasi ini.
 5. Koreksi piutang lama atau jurnal yang salah tetap lewat Jurnal Umum oleh
    akuntan pendamping.
 

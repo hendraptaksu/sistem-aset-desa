@@ -557,13 +557,13 @@ describe('Arus Kas — saldo pembukaan dan cutover pembukuan', () => {
   });
 });
 
-describe('AKT-17 — pinjaman 1050 diklasifikasikan sebagai INVESTASI', () => {
+describe('AKT-17 — piutang/kas belum disetor 1050 diklasifikasikan sebagai OPERASI', () => {
   const modalAwal = jurnal('akt17-modal', '2026-01-01', 'Modal awal', [
     ['1001', RP(10_000_000), 0],
     ['3000', 0, RP(10_000_000)],
   ]);
 
-  it('beri pinjaman: kas keluar masuk kelompok INVESTASI, bukan OPERASI', () => {
+  it('kas keluar lawan 1050: kas keluar masuk kelompok OPERASI, bukan INVESTASI', () => {
     const baris = [
       ...modalAwal,
       ...jurnal('akt17-pinjam', '2026-02-01', 'Beri pinjaman', [
@@ -576,16 +576,16 @@ describe('AKT-17 — pinjaman 1050 diklasifikasikan sebagai INVESTASI', () => {
     expect(ak.rows.find((r) => r.jurnal_id === 'akt17-pinjam')).toMatchObject({
       akun_kode: '1001',
       lawan: ['1050'],
-      kelompok: 'INVESTASI',
+      kelompok: 'OPERASI',
       masuk: 0,
       keluar: RP(1_000_000),
     });
-    expect(ak.investasi).toMatchObject({
+    expect(ak.operasi).toMatchObject({
       masuk: 0,
       keluar: RP(1_000_000),
       neto: RP(-1_000_000),
     });
-    expect(ak.operasi.neto).toBe(0);
+    expect(ak.investasi.neto).toBe(0);
 
     // Klasifikasi baris tidak mengubah total kas.
     expect(ak.totalMasuk).toBe(RP(10_000_000));
@@ -596,7 +596,7 @@ describe('AKT-17 — pinjaman 1050 diklasifikasikan sebagai INVESTASI', () => {
     expect(ak.saldoAkhir).toBe(totalKas(baris, undefined, '2026-12-31'));
   });
 
-  it('terima pelunasan: kas masuk tetap kelompok INVESTASI', () => {
+  it('setoran/pelunasan 1050: kas masuk kelompok OPERASI', () => {
     const baris = [
       ...modalAwal,
       ...jurnal('akt17-pinjam', '2026-02-01', 'Beri pinjaman', [
@@ -613,16 +613,16 @@ describe('AKT-17 — pinjaman 1050 diklasifikasikan sebagai INVESTASI', () => {
     expect(ak.rows.find((r) => r.jurnal_id === 'akt17-lunas')).toMatchObject({
       akun_kode: '1001',
       lawan: ['1050'],
-      kelompok: 'INVESTASI',
+      kelompok: 'OPERASI',
       masuk: RP(1_000_000),
       keluar: 0,
     });
-    expect(ak.investasi).toMatchObject({
+    expect(ak.operasi).toMatchObject({
       masuk: RP(1_000_000),
       keluar: RP(1_000_000),
       neto: 0,
     });
-    expect(ak.operasi.neto).toBe(0);
+    expect(ak.investasi.neto).toBe(0);
 
     expect(ak.totalMasuk).toBe(RP(11_000_000));
     expect(ak.totalKeluar).toBe(RP(1_000_000));
@@ -1097,7 +1097,7 @@ describe('AKT-18 — transfer dan biaya pada jurnal kas gabungan', () => {
     expect(ak.saldoAkhir).toBe(totalKas(baris, undefined, '2026-12-31'));
   });
 
-  it('sisa jurnal campuran mengikuti sifat akun non-kas: piutang → INVESTASI', () => {
+  it('sisa jurnal campuran mengikuti sifat akun non-kas: piutang 1050 → OPERASI', () => {
     const baris = [
       ...modalAwal,
       ...jurnal('akt18-investasi', '2026-05-10', 'Pindah dana + pelunasan pinjaman', [
@@ -1109,9 +1109,9 @@ describe('AKT-18 — transfer dan biaya pada jurnal kas gabungan', () => {
     const ak = arusKas(baris, periode);
 
     expect(ak.transfer).toMatchObject({ masuk: RP(100), keluar: RP(100), neto: 0 });
-    expect(ak.investasi).toMatchObject({ masuk: RP(5), keluar: 0, neto: RP(5) });
-    expect(ak.operasi.neto).toBe(0);
-    expect(ak.rows.find((r) => r.kelompok === 'INVESTASI')).toMatchObject({
+    expect(ak.operasi).toMatchObject({ masuk: RP(5), keluar: 0, neto: RP(5) });
+    expect(ak.investasi.neto).toBe(0);
+    expect(ak.rows.find((r) => r.kelompok === 'OPERASI')).toMatchObject({
       akun_kode: '1029',
       masuk: RP(5),
       keluar: 0,

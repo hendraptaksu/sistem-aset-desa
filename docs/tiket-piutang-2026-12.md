@@ -18,7 +18,7 @@ commit, mis. `fix(piutang): peringatkan saldo 1050 minus (T-PT01)`.
 | ID | Prioritas | Ringkasan | Usaha | Status |
 |----|-----------|-----------|-------|--------|
 | T-PT01 | P1 | Guard saldo `1050` minus saat pelunasan/setoran | S | ✅ |
-| T-PT02 | P1 | Klasifikasi arus kas `1050` menjadi Operasi | S | ⬜ |
+| T-PT02 | P1 | Klasifikasi arus kas `1050` menjadi Operasi | S | ✅ |
 | T-PT03 | P2 | Regresi alur kas belum disetor + dokumentasi | S | ⬜ |
 
 Status: ⬜ belum · 🔶 berjalan · ✅ selesai · ⛔ batal

@@ -451,7 +451,7 @@ describe('DB-33 — tabel legacy pihak sudah dibuang', () => {
       expect(saldoAkun(baris, AKUN_PIUTANG)).toBe(RP(250_000));
       expect(
         arusKas(baris).rows.find((r) => r.jurnal_id === 'j-piutang-lama')?.kelompok,
-      ).toBe('INVESTASI');
+      ).toBe('OPERASI');
       expect(neraca(baris, '2026-12-31').balance).toBe(true);
     } finally {
       db.close();
