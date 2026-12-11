@@ -100,9 +100,34 @@ describe('AUD2-11 — CurrencyInput rupiah', () => {
       tampil: '1.500,50',
       sen: 150_050,
     });
+  });
+
+  it('menghapus digit dari ribuan tidak berubah menjadi desimal', () => {
+    // Backspace satu digit dari '2.000.000' menyisakan '2.000.00'; titik
+    // tetap pemisah ribuan sehingga menjadi 200.000 dan digit bisa ditambah.
+    expect(parseCurrencyInput('2.000.00')).toEqual({
+      tampil: '200.000',
+      sen: 20_000_000,
+    });
+    expect(parseCurrencyInput('200.0000')).toEqual({
+      tampil: '2.000.000',
+      sen: 200_000_000,
+    });
+  });
+
+  it('tidak menampilkan desimal nol', () => {
+    expect(parseCurrencyInput('2.000,00')).toEqual({
+      tampil: '2.000',
+      sen: 200_000,
+    });
     expect(parseCurrencyInput('Rp 1.500.000,00')).toEqual({
-      tampil: '1.500.000,00',
+      tampil: '1.500.000',
       sen: 150_000_000,
+    });
+    // Pecahan sungguhan tetap tampil.
+    expect(parseCurrencyInput('2.000,50')).toEqual({
+      tampil: '2.000,50',
+      sen: 200_050,
     });
   });
 
