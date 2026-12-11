@@ -13,7 +13,7 @@ function ambilWadahToast(): HTMLElement {
   const el = document.createElement('div');
   el.setAttribute('data-toast-container', '');
   el.className =
-    'pointer-events-none fixed inset-x-0 bottom-4 z-[60] flex flex-col items-end gap-2 px-4';
+    'pointer-events-none fixed inset-x-0 top-4 z-[60] flex flex-col items-end gap-2 px-4';
   document.body.appendChild(el);
   wadahToast = el;
   return el;
@@ -23,7 +23,7 @@ function ambilWadahToast(): HTMLElement {
  * Notifikasi ringkas untuk feedback sementara (mis. "data tersimpan").
  *
  * Berbeda dari `InfoBox` yang menetap di alur konten, toast ini mengambang di
- * sudut bawah, hilang otomatis, dan bisa ditutup manual. Timer dijeda selama
+ * sudut kanan atas, hilang otomatis, dan bisa ditutup manual. Timer dijeda selama
  * kursor/fokus berada di dalam toast supaya pengguna sempat membaca path atau
  * menekan tombol aksi di dalamnya.
  */
@@ -97,7 +97,7 @@ export function Toast({
   // kontrak toast bisa diuji tanpa DOM.
   if (typeof document === 'undefined') {
     return (
-      <div className="pointer-events-none fixed inset-x-0 bottom-4 z-[60] flex flex-col items-end gap-2 px-4">
+      <div className="pointer-events-none fixed inset-x-0 top-4 z-[60] flex flex-col items-end gap-2 px-4">
         {kartu}
       </div>
     );

@@ -1275,7 +1275,7 @@ export function FormTransaksiTerpandu({
       {toast && (
         <div
           data-testid="transaksi-toast"
-          className="pointer-events-none fixed inset-x-0 bottom-4 z-30 flex justify-end px-4"
+          className="pointer-events-none fixed inset-x-0 top-4 z-30 flex justify-end px-4"
         >
           <div
             className={`max-w-sm rounded-lg border px-3 py-2 text-[15px] font-semibold shadow-lg ${
