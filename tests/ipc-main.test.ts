@@ -577,6 +577,23 @@ describe('DB-15 — nonaktifkan akun bawaan lewat IPC', () => {
 describe('DB-23a/DB-23b — akun 1050 data lama tetap butuh konfirmasi', () => {
   it('form Terima Uang boleh mencatat pelunasan piutang 1050 tanpa peringatan data lama', async () => {
     const env = buatEnv();
+    // T-PT01: pelunasan hanya boleh tanpa peringatan bila piutang sudah
+    // tercatat. Catat Piutang lebih dulu supaya saldo 1050 mencukupi.
+    const catat = await env.panggil(
+      'transaksi:posting',
+      {
+        header: {
+          id: 'j-catat-piutang-terima',
+          tanggal: '2026-01-31',
+          keterangan: 'Pendapatan belum disetor petugas',
+          jenis: 'PIUTANG',
+        },
+        baris: [D('1050', 250_000), K('4050', 250_000)],
+      },
+      { konfirmasiTanpaSaldoAwal: true },
+    );
+    expect(catat.ok, catat.error).toBe(true);
+
     const hasil = await env.panggil(
       'transaksi:posting',
       {
@@ -598,7 +615,7 @@ describe('DB-23a/DB-23b — akun 1050 data lama tetap butuh konfirmasi', () => {
     });
     const bb = await env.panggil('laporan:buku-besar', { akun_kode: '1050' });
     expect(bb.ok, bb.error).toBe(true);
-    expect(bb.data.saldoAkhir).toBe(-250_000);
+    expect(bb.data.saldoAkhir).toBe(0);
   });
 
   it('form Catat Piutang menyimpan D 1050 / K pendapatan tanpa peringatan data lama', async () => {
@@ -666,6 +683,80 @@ describe('DB-23a/DB-23b — akun 1050 data lama tetap butuh konfirmasi', () => {
     const bb = await env.panggil('laporan:buku-besar', { akun_kode: '1050' });
     expect(bb.ok, bb.error).toBe(true);
     expect(bb.data.saldoAkhir).toBe(100_000);
+  });
+});
+
+describe('T-PT01 — setoran piutang melebihi saldo 1050 butuh konfirmasi', () => {
+  it('memperingatkan, menolak tanpa alasan, lalu menyimpan dengan konfirmasi + alasan', async () => {
+    const env = buatEnv();
+    const catat = await env.panggil(
+      'transaksi:posting',
+      {
+        header: {
+          id: 'j-catat-piutang-tpt01',
+          tanggal: '2026-02-01',
+          keterangan: 'Pendapatan diterima petugas, belum disetor',
+          jenis: 'PIUTANG',
+        },
+        baris: [D('1050', 40_000_000), K('4050', 40_000_000)],
+      },
+      { konfirmasiTanpaSaldoAwal: true },
+    );
+    expect(catat.ok, catat.error).toBe(true);
+
+    const input = {
+      header: {
+        id: 'j-setoran-piutang-lebih',
+        tanggal: '2026-02-02',
+        keterangan: 'Setoran pelunasan piutang',
+        jenis: 'TERIMA',
+      },
+      baris: [D('1001', 45_000_000), K('1050', 45_000_000)],
+    };
+
+    const belum = await env.panggil('transaksi:posting', input);
+    expect(belum.ok).toBe(false);
+    expect(belum.perluKonfirmasi).toBe(true);
+    expect(belum.error).toContain(
+      'Piutang (1050) akan menjadi minus Rp 50.000.',
+    );
+    expect(belum.error).toMatch(/Catat Piutang/);
+    expect((await env.panggil('jurnal:list', {})).data).toHaveLength(1);
+
+    const ditolak = await env.panggil('transaksi:posting', input, {
+      konfirmasiPeringatan: true,
+      alasanPeringatan: 'ok',
+    });
+    expect(ditolak.ok).toBe(false);
+    expect(ditolak.error).toMatch(/alasan minimal 5 karakter/i);
+    expect(ditolak.perluKonfirmasi).toBe(true);
+    expect((await env.panggil('jurnal:list', {})).data).toHaveLength(1);
+
+    const alasan = 'Setoran melebihi piutang tercatat';
+    const tersimpan = await env.panggil('transaksi:posting', input, {
+      konfirmasiPeringatan: true,
+      alasanPeringatan: alasan,
+    });
+    expect(tersimpan.ok, tersimpan.error).toBe(true);
+    expect((await env.panggil('jurnal:list', {})).data).toHaveLength(2);
+
+    const bb = await env.panggil('laporan:buku-besar', { akun_kode: '1050' });
+    expect(bb.ok, bb.error).toBe(true);
+    expect(bb.data.saldoAkhir).toBe(-5_000_000);
+
+    const audit = await env.panggil('audit:list', {
+      aksi: `CREATE ${tersimpan.data.jurnal.id}`,
+    });
+    expect(audit.ok, audit.error).toBe(true);
+    expect(audit.data.total).toBe(1);
+    const data = JSON.parse(audit.data.rows[0].data_baru_json) as {
+      peringatan: string[];
+      alasanPeringatan?: string;
+    };
+    expect(data.peringatan.join(' ')).toContain(
+      'Piutang (1050) akan menjadi minus Rp 50.000.',
+    );
+    expect(data.alasanPeringatan).toBe(alasan);
   });
 });
 

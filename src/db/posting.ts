@@ -3,7 +3,7 @@
 // supaya aturan bisnis tidak tersebar di UI/IPC (P0-4).
 
 import type Database from 'better-sqlite3';
-import { AKUN_HUTANG_USAHA, kodeKasDariDaftarAkun } from './coa.js';
+import { AKUN_HUTANG_USAHA, AKUN_PIUTANG, kodeKasDariDaftarAkun } from './coa.js';
 import { buatAuditLog } from '../core/audit.js';
 import {
   getPengaturanPembukuan,
@@ -159,6 +159,13 @@ export function buatKonteksPosting(
   const saldoHutangUsaha = -Number(
     saldoRows.find((r) => String(r.akun_kode) === AKUN_HUTANG_USAHA)?.saldo ?? 0,
   );
+  // T-PT01: saldo normal debit 1050 PIUTANG LAIN LAIN pada tanggal jurnal,
+  // yaitu SUM(debit - kredit) dengan cutoff dan sumber baris yang sama. Jurnal
+  // yang sedang divalidasi belum tersimpan sehingga delta-nya baru ditambahkan
+  // di validator (tidak dobel).
+  const saldoPiutang = Number(
+    saldoRows.find((r) => r.akun_kode === AKUN_PIUTANG)?.saldo ?? 0,
+  );
 
   // AKT-04: backdate tidak boleh lolos hanya karena saldo pada tanggal jurnal
   // masih positif. Hitung minimum cumulative sum mutasi kas SETELAH tanggal
@@ -201,6 +208,7 @@ export function buatKonteksPosting(
     noBuktiTerpakai,
     saldoKas,
     saldoHutangUsaha,
+    saldoPiutang,
     kasMinimumSetelah,
     // AKT-03: batas bawah pembukuan dibaca dari pengaturan. Nilai kosong tetap
     // kosong (bukan `tanggalMulaiEfektif` yang jatuh ke hari ini) agar data
