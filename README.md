@@ -23,6 +23,18 @@ angka turunan yang disimpan mati.
 > tanpa PIN. Lindungi file dengan akun OS, enkripsi disk, dan media backup yang
 > aman.
 
+### Demo web
+
+Untuk mencoba aplikasi tanpa install (satu database bersama, bukan untuk data
+nyata):
+
+```bash
+npm ci && npm run web:serve
+```
+
+Buka `http://localhost:8787` dan login dengan PIN demo (default `123456`).
+Panduan konfigurasi dan deploy ada di [`docs/demo-web.md`](docs/demo-web.md).
+
 ---
 
 ## Ringkasan

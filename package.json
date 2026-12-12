@@ -14,6 +14,9 @@
     "audit:ui": "npm run build && npm run test:ui-audit",
     "dev": "electron-vite dev",
     "dev:debug": "electron-vite dev --remoteDebuggingPort 9222 --inspect 5858",
+    "web": "tsx src/web/server.ts",
+    "web:build": "vite build --config vite.web.config.ts",
+    "web:serve": "npm run web:build && npm run web",
     "build": "electron-vite build",
     "dist": "npm run build && electron-builder",
     "dist:win": "npm run build && electron-builder --win --publish never"
