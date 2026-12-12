@@ -33,7 +33,6 @@ import { getCutoverTanggal } from '../db/pembukaan.js';
 import {
   PESAN_WAJIB_ALASAN_PERINGATAN,
   postingJurnal,
-  validasiJurnalDb,
 } from '../db/posting.js';
 import {
   koreksiSaldoAwal,
@@ -729,8 +728,9 @@ export function registerIpc(deps: IpcDeps): void {
       // K 1050). Jurnal manual yang menyentuh 1050 tetap minta konfirmasi
       // (bukan error) agar tidak menjadi pintu input piutang di luar form.
       // Peringatan hanya untuk 1050; akun 2050/2060 dipakai form utang
-      // sederhana tanpa master pihak. Dicek hanya saat belum dikonfirmasi dan
-      // tidak ada error lain, sehingga pesan validasi asli tetap diutamakan.
+      // sederhana tanpa master pihak. Peringatan diteruskan ke posting layer
+      // (T-PT07) agar konfirmasi operator + alasannya tercatat di audit, bukan
+      // hanya dicek di IPC.
       const jenisTransaksi = String(bentuk.input.header?.jenis ?? '').trim();
       const jalurPiutangResmi =
         jenisTransaksi === 'TERIMA' || jenisTransaksi === 'PIUTANG';
@@ -745,19 +745,10 @@ export function registerIpc(deps: IpcDeps): void {
                 'akun ini di Jurnal Umum hanya untuk koreksi data lama.',
             ]
           : [];
-      if (!konfirmasiPeringatan && peringatanAkunLama.length > 0) {
-        const validasi = validasiJurnalDb(deps.db(), bentuk.input);
-        if (validasi.errors.length === 0) {
-          return fail(
-            pesanValidasi([...validasi.peringatan, ...peringatanAkunLama]),
-            false,
-            true,
-          );
-        }
-      }
 
       const hasil = postingJurnal(deps.db(), bentuk.input, {
         konfirmasiPeringatan,
+        peringatanTambahan: peringatanAkunLama,
         // AKT-06: jurnal yang tetap disimpan meski ada peringatan wajib
         // menyertakan alasan; diteruskan ke audit data_baru_json.
         alasanPeringatan: bacaTeksOpsi(opsi, 'alasanPeringatan'),

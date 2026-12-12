@@ -1,12 +1,14 @@
 // Dashboard akuntan (P1-14) — semua angka diturunkan dari baris jurnal.
 //
 // Builder ini MURNI (tanpa DB/Electron). Satu-satunya sumber angka adalah
-// `src/core/reports.ts`: saldoSemuaKas/rincianKas, labaRugi, neracaSaldo,
-// dan neraca. Tidak ada angka yang disimpan atau dihitung dengan rumus lain.
+// `src/core/reports.ts`: saldoSemuaKas/rincianKas, saldoAkun (T-PT06),
+// labaRugi, neracaSaldo, dan neraca. Tidak ada angka yang disimpan atau
+// dihitung dengan rumus lain.
 // Path backup terakhir sengaja TIDAK dicari di sini; main menempelkannya lewat
 // `denganBackupTerakhir` karena hanya main yang tahu folder backup.
 
 import {
+  AKUN_PIUTANG,
   COA,
   LPD_KODES,
   kodeKasDariDaftarAkun,
@@ -91,6 +93,11 @@ export type DashboardHasil = {
   cutoff: string;
 
   kasBank: DashboardKasBank;
+  /**
+   * T-PT06: saldo `1050 PIUTANG LAIN LAIN` (kas sudah diterima petugas tetapi
+   * belum disetor) s/d cut-off. Negatif = setoran melebihi piutang tercatat.
+   */
+  piutang: number;
   labaRugiBerjalan: DashboardLabaRugi;
   neracaSaldo: DashboardNeracaSaldo;
   periode: DashboardPeriode;
@@ -301,6 +308,10 @@ export function buildDashboardJurnal(
     })),
   };
 
+  // T-PT06: piutang 1050 sengaja TIDAK masuk Saldo Kas & Bank (bukan dompet),
+  // jadi ditampilkan sebagai angka sendiri. Sumbernya tetap mesin laporan.
+  const piutang = saldoAkun(baris, AKUN_PIUTANG, cutoff, coa);
+
   const rentang = rentangLabaBerjalan(cutoff, opsi.awalTahunBuku ?? 1);
   const lr = labaRugi(
     baris,
@@ -343,6 +354,7 @@ export function buildDashboardJurnal(
   return {
     cutoff,
     kasBank,
+    piutang,
     labaRugiBerjalan,
     neracaSaldo,
     periode,

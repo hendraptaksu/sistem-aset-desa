@@ -113,8 +113,10 @@ Akun yang paling sering diperiksa:
   sampai direklasifikasi lewat jurnal yang diaudit.
 - `1050 PIUTANG LAIN-LAIN` — saldo piutang. Piutang baru dicatat lewat form
   **Catat Piutang** (D 1050 / K pendapatan); pelunasan lewat **Terima Uang**
-  (D kas / K 1050) dan tidak menambah pendapatan. Saldo `1050` muncul di Buku
-  Besar/Neraca/Arus Kas.
+  (D kas / K 1050) dan tidak menambah pendapatan. Saldo akun `1050` tampil di
+  Buku Besar dan Neraca. Laporan Arus Kas tidak menampilkan saldo akun `1050`,
+  melainkan **transaksi pelunasan** yang bersangkutan (baris arus kas dengan
+  lawan `1050`).
 - `3000 MODAL` — hanya berubah karena setoran/penarikan modal atau Saldo Awal.
 - `3001 SALDO KUMULATIF` dan `3002 SALDO BERJALAN` — akun **legacy** yang hanya
   ditampilkan untuk membaca data lama. Keduanya **tidak dapat diposting** lewat

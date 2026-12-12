@@ -35,6 +35,13 @@ export type OpsiPosting = {
   koreksiSaldoAwal?: boolean;
   /** Operator sudah melihat peringatan (mis. kas minus) dan memilih lanjut. */
   konfirmasiPeringatan?: boolean;
+  /**
+   * T-PT07: peringatan dari pintu input yang tidak dihasilkan validator murni
+   * (mis. jurnal manual `1050`). Digabung ke `hasil.peringatan` sebelum guard
+   * konfirmasi/alasan dan sebelum audit, sehingga alasan operator ikut tercatat
+   * di `data_baru_json`. String kosong dibuang dan duplikat tidak digandakan.
+   */
+  peringatanTambahan?: readonly string[];
   /** AKT-06: alasan operator melanjutkan meski ada peringatan. */
   alasanPeringatan?: string;
   /**
@@ -177,13 +184,13 @@ export function buatKonteksPosting(
   for (const kode of kasKodes) kasMinimumSetelah[kode] = 0;
   const setelahRows = db
     .prepare(
-      `SELECT b.akun_kode, COALESCE(SUM(b.debit - b.kredit), 0) AS delta
+      `SELECT b.akun_kode, COALESCE(SUM(b.debit - b.kredit), 0) AS delta, j.tanggal AS tanggal
        FROM jurnal_baris b JOIN jurnal j ON j.id = b.jurnal_id
        WHERE j.tanggal > ?
        GROUP BY b.akun_kode, j.id, j.tanggal
        ORDER BY j.tanggal ASC, j.id ASC`,
     )
-    .all(tanggal) as { akun_kode: string; delta: number }[];
+    .all(tanggal) as { akun_kode: string; delta: number; tanggal: string }[];
   const kumulatifSetelah = new Map<string, number>();
   for (const r of setelahRows) {
     const kode = String(r.akun_kode);
@@ -191,6 +198,23 @@ export function buatKonteksPosting(
     const kumulatif = (kumulatifSetelah.get(kode) ?? 0) + Number(r.delta);
     kumulatifSetelah.set(kode, kumulatif);
     kasMinimumSetelah[kode] = Math.min(kasMinimumSetelah[kode] ?? 0, kumulatif);
+  }
+
+  // T-PT04: pola yang sama untuk 1050 PIUTANG LAIN LAIN. Minimum cumulative sum
+  // debit - kredit setelah tanggal jurnal menunjukkan tanggal/periode terburuk
+  // yang bisa dibuat minus oleh jurnal backdate/koreksi. Agregasi per jurnal
+  // (dari `setelahRows`) mencegah debit dan kredit 1050 dalam satu jurnal
+  // menghasilkan minus semu.
+  let piutangMinimumSetelah = 0;
+  let piutangMinimumSetelahTanggal: string | undefined;
+  let kumulatifPiutang = 0;
+  for (const r of setelahRows) {
+    if (String(r.akun_kode) !== AKUN_PIUTANG) continue;
+    kumulatifPiutang += Number(r.delta);
+    if (kumulatifPiutang < piutangMinimumSetelah) {
+      piutangMinimumSetelah = kumulatifPiutang;
+      piutangMinimumSetelahTanggal = String(r.tanggal);
+    }
   }
 
   return {
@@ -209,6 +233,8 @@ export function buatKonteksPosting(
     saldoKas,
     saldoHutangUsaha,
     saldoPiutang,
+    piutangMinimumSetelah,
+    piutangMinimumSetelahTanggal,
     kasMinimumSetelah,
     // AKT-03: batas bawah pembukuan dibaca dari pengaturan. Nilai kosong tetap
     // kosong (bukan `tanggalMulaiEfektif` yang jatuh ke hari ini) agar data
@@ -274,20 +300,37 @@ function postingJurnalInti(
   opsi: OpsiPosting,
   buatAudit: BuatAuditJurnal,
 ): HasilPosting {
-  const hasil = validasiJurnalDb(db, input, {
+  const hasilValidasi = validasiJurnalDb(db, input, {
     sekarang: opsi.sekarang,
     koreksiSaldoAwal: opsi.koreksiSaldoAwal === true,
     akunNonaktifDiizinkan: opsi.akunNonaktifDiizinkan,
   });
-  if (hasil.errors.length > 0) return { ...hasil, tersimpan: false };
+  if (hasilValidasi.errors.length > 0)
+    return { ...hasilValidasi, tersimpan: false };
   if (!input || !input.header || !Array.isArray(input.baris)) {
     // Jaring pengaman AKT-29: validator sudah menolak bentuk ini; jangan pernah
     // lanjut ke insert dengan header/baris yang tidak lengkap.
     return {
-      ...hasil,
+      ...hasilValidasi,
       tersimpan: false,
-      errors: [...hasil.errors, 'Data jurnal tidak lengkap.'],
+      errors: [...hasilValidasi.errors, 'Data jurnal tidak lengkap.'],
     };
+  }
+
+  // T-PT07: gabungkan peringatan pintu input (mis. 1050 manual) ke hasil
+  // validasi sebelum guard konfirmasi/alasan dan sebelum `buatAudit`, agar
+  // peringatan + alasan ikut tercatat di audit meski validator tidak
+  // menghasilkan peringatan lain.
+  const tambahan = (opsi.peringatanTambahan ?? [])
+    .map((p) => String(p ?? '').trim())
+    .filter((p) => p.length > 0);
+  let hasil: HasilValidasiJurnal = hasilValidasi;
+  if (tambahan.length > 0) {
+    const peringatan = [...hasilValidasi.peringatan];
+    for (const p of tambahan) {
+      if (!peringatan.includes(p)) peringatan.push(p);
+    }
+    hasil = { ...hasilValidasi, peringatan, perluKonfirmasi: true };
   }
   if (hasil.peringatan.length > 0 && !opsi.konfirmasiPeringatan)
     return { ...hasil, tersimpan: false };

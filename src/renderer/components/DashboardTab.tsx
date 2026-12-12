@@ -303,6 +303,71 @@ export function KartuPinjamanDashboard({
   );
 }
 
+/**
+ * T-PT06: kartu ringkas piutang / kas belum disetor (1050). Komponen murni agar
+ * bisa diuji tanpa DB; pemanggil lama yang belum mengisi `piutang` tetap aman
+ * (dianggap nol).
+ */
+export function KartuPiutangDashboard({
+  piutang,
+  onBukaTab,
+  sibuk = false,
+}: {
+  piutang?: number;
+  onBukaTab: (
+    tab: DashboardTabTujuan,
+    form?: DashboardFormTransaksi,
+  ) => void;
+  sibuk?: boolean;
+}) {
+  const saldo = Number(piutang ?? 0);
+  const negatif = saldo < 0;
+
+  return (
+    <Card className="min-w-0">
+      <div>
+        <h3 className="text-base font-bold">Piutang / kas belum disetor</h3>
+        <p className="text-sm text-stone-600">Saldo 1050 per tanggal laporan</p>
+      </div>
+      <p
+        className={
+          negatif
+            ? 'mt-3 text-2xl font-bold text-red-800'
+            : 'mt-3 text-2xl font-bold text-emerald-900'
+        }
+        data-testid="saldo-piutang"
+      >
+        {formatRp(saldo)}
+      </p>
+      {negatif ? (
+        <p
+          role="alert"
+          data-testid="peringatan-piutang-negatif"
+          className="mt-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900"
+        >
+          Saldo piutang (1050) negatif — setoran pelunasan melebihi piutang yang
+          tercatat. Periksa Catat Piutang atau koreksi jurnal 1050.
+        </p>
+      ) : (
+        <p className="mt-1 text-sm text-stone-600">
+          {saldo > 0
+            ? 'Uang sudah diterima petugas tetapi belum disetor ke kas/bank.'
+            : 'Tidak ada kas petugas yang belum disetor per tanggal ini.'}
+        </p>
+      )}
+      <div className="mt-3">
+        <Button
+          variant="ghost"
+          disabled={sibuk}
+          onClick={() => onBukaTab('transaksi', 'CATAT_PIUTANG')}
+        >
+          Catat Piutang
+        </Button>
+      </div>
+    </Card>
+  );
+}
+
 export function DashboardTab({
   onBukaTab,
   modeLanjutan = false,
@@ -625,6 +690,12 @@ export function DashboardTab({
 
             <KartuPinjamanDashboard
               pinjaman={data.pinjaman}
+              onBukaTab={onBukaTab}
+              sibuk={sibuk}
+            />
+
+            <KartuPiutangDashboard
+              piutang={data.piutang}
               onBukaTab={onBukaTab}
               sibuk={sibuk}
             />

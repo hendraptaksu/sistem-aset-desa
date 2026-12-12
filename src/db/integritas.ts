@@ -34,6 +34,9 @@
 // outstanding pinjaman 0 tetapi masih ada angsuran BELUM/SEBAGIAN (hanya
 // mungkin lewat pembayaran pelunasan tanpa `angsuran_id` dari pustaka/SQL).
 // Kondisi aneh tetapi tidak merusak GL, jadi temuannya non-blok.
+// T-PT06 menambahkan temuan `SALDO_PIUTANG_NEGATIF`: saldo 1050 (piutang / kas
+// belum disetor) negatif berarti setoran melebihi piutang yang dicatat. Temuan
+// ini non-blok agar tutup buku tidak terkunci oleh koreksi yang masih dibenahi.
 // T-A07 memeriksa konsistensi LAPORAN dan penunjuk pembukaan, bukan hanya
 // per-jurnal:
 // - Neraca dan Neraca Saldo (mode kumulatif & tahun) dihitung dengan mesin
@@ -46,7 +49,7 @@
 import type Database from 'better-sqlite3';
 import { JENIS_JURNAL, tanggalKalenderValid } from '../core/posting.js';
 import { neraca, neracaSaldo, neracaSaldoPeriode } from '../core/reports.js';
-import { AKUN_PANJAR, POSISI_NORMAL, type CoaTipe } from './coa.js';
+import { AKUN_PANJAR, AKUN_PIUTANG, POSISI_NORMAL, type CoaTipe } from './coa.js';
 import { formatRp } from '../utils/format.js';
 import { tanggalLokal } from '../utils/tanggal.js';
 import { listBarisJurnal } from './laporan.js';
@@ -117,7 +120,8 @@ export type KodeTemuan =
   | 'CUTOVER_TIDAK_KONSISTEN'
   | 'PEMBUKAAN_AKTIF_HILANG'
   | 'LABA_RUGI_SEBELUM_CUTOVER'
-  | 'SALDO_AWAL_MEMUAT_LABA_RUGI';
+  | 'SALDO_AWAL_MEMUAT_LABA_RUGI'
+  | 'SALDO_PIUTANG_NEGATIF';
 
 /** Satu temuan integritas; `detail` berisi data mentah untuk diagnosis. */
 export type Temuan = {
@@ -555,7 +559,9 @@ function petaSisiJurnal(
  * 24. T-A07: jurnal pembukaan memuat PENDAPATAN/BEBAN
  *     (`SALDO_AWAL_MEMUAT_LABA_RUGI`);
  * 25. T-A06: snapshot tutup buku berbeda dari data live
- *     (`SNAPSHOT_TUTUP_BERUBAH`, temuan kontrol, tidak memblokir TUTUP-ULANG).
+ *     (`SNAPSHOT_TUTUP_BERUBAH`, temuan kontrol, tidak memblokir TUTUP-ULANG);
+ * 26. T-PT06: saldo 1050 seluruh jurnal negatif (`SALDO_PIUTANG_NEGATIF`,
+ *     temuan kontrol non-blok).
  *
  * Pemeriksaan panjar dan pinjaman dilewati dengan aman bila tabel/kolom belum
  * ada (backup v2/v3, atau backup lama sebelum tabel pinjaman v20). Pemeriksaan
@@ -1521,6 +1527,35 @@ export function auditIntegritas(db: Database.Database): HasilAuditIntegritas {
         detail,
       });
     }
+  }
+
+  // T-PT06: saldo 1050 (piutang / kas belum disetor) dihitung dari seluruh
+  // baris jurnal, termasuk SALDO_AWAL dan reversal. Saldo negatif berarti
+  // setoran/pelunasan melebihi piutang yang dicatat — mis. koreksi Catat Piutang
+  // ke bawah atau pelunasan ganda. Temuan ini KONTROL: read-only dan non-blok,
+  // agar tutup buku tidak terkunci saat data masih dibenahi (lihat
+  // TEMUAN_KONTROL_NON_BLOK di db/tutup.ts).
+  const saldoPiutang = Number(
+    (
+      db
+        .prepare(
+          `SELECT COALESCE(SUM(debit - kredit), 0) AS saldo
+             FROM jurnal_baris
+            WHERE akun_kode = ?`,
+        )
+        .get(AKUN_PIUTANG) as { saldo: number }
+    ).saldo,
+  );
+  if (saldoPiutang < 0) {
+    temuan.push({
+      kode: 'SALDO_PIUTANG_NEGATIF',
+      pesan:
+        `Saldo akun ${AKUN_PIUTANG} PIUTANG LAIN LAIN negatif ` +
+        `${formatRp(saldoPiutang)}. Saldo negatif berarti setoran/pelunasan ` +
+        'piutang melebihi piutang yang dicatat. Catat piutang lewat menu Catat ' +
+        'Piutang atau koreksi jurnal 1050; audit tidak mengoreksi otomatis.',
+      detail: { akun: AKUN_PIUTANG, saldo: saldoPiutang },
+    });
   }
 
   // T-A06: bandingkan snapshot yang disahkan saat tutup buku dengan kondisi

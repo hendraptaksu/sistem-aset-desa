@@ -431,20 +431,23 @@ tidak lagi dirender permanen di halaman dan hanya dimuat saat tombol diklik.
   ini. Koreksi data lama dilakukan lewat jurnal koreksi/reversal oleh akuntan
   pendamping. Pinjaman yang bersih tidak menampilkan peringatan.
 
-### 2.5b Piutang (pendapatan sudah menjadi hak, uang belum masuk)
+### 2.5b Piutang petugas (kas sudah diterima petugas, belum disetor)
 
-Piutang dipakai bila pendapatan sudah diakui tetapi uangnya belum diterima.
-Tidak ada daftar pihak/debitur; tulis nama pihak di **Keterangan**.
+Pada instalasi ini `1050 PIUTANG LAIN LAIN` dipakai untuk **kas yang sudah
+diterima petugas tetapi belum disetor** ke kas pura: pendapatan sudah diakui
+saat petugas melaporkan, sedangkan kas pura baru bertambah ketika petugas
+menyetor. Tidak ada daftar pihak/debitur; tulis nama petugas di **Keterangan**.
 
 | Tahap | Form | Jurnal yang dibuat sistem |
 |---|---|---|
-| Piutang timbul | **Catat Piutang** | Debit `1050 PIUTANG LAIN LAIN` / Kredit akun pendapatan |
-| Uang diterima | **Terima Uang**, sumber `1050` | Debit kas/bank / Kredit `1050 PIUTANG LAIN LAIN` |
+| Petugas melaporkan penerimaan | **Catat Piutang** | Debit `1050 PIUTANG LAIN LAIN` / Kredit akun pendapatan |
+| Petugas menyetor ke kas pura | **Terima Uang**, sumber `1050` | Debit kas/bank / Kredit `1050 PIUTANG LAIN LAIN` |
 
 1. Buka **Transaksi** → **Catat Piutang**. Pilih tanggal, akun pendapatan
    (mis. `4050 PENDAPATAN LAIN LAIN`), nominal, dan keterangan berisi nama
-   pihak. Kas belum bertambah dan piutang `1050` bertambah.
-2. Saat pembayaran diterima, buka **Transaksi** → **Terima Uang**, pilih
+   petugas. Kas pura belum bertambah (uang masih di petugas) dan piutang `1050`
+   bertambah.
+2. Saat petugas menyetor, buka **Transaksi** → **Terima Uang**, pilih
    kas/bank tujuan dan sumber `1050 PIUTANG LAIN LAIN`. **Jangan** memilih akun
    pendapatan lagi karena pendapatan sudah diakui pada langkah 1.
 3. Pembayaran sebagian juga boleh. Setiap pelunasan mengurangi saldo `1050`;

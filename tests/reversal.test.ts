@@ -49,6 +49,7 @@ import {
   type RencanaReversalInput,
 } from '../src/core/reversal.js';
 import type { Jurnal, JurnalBaris, JurnalBarisInput } from '../src/core/types.js';
+import type { JurnalInput } from '../src/core/posting.js';
 import {
   alasanTidakBisaKoreksi,
   bisaDikoreksiJurnal,
@@ -2007,6 +2008,195 @@ describe('T-A10 — batas tanggal reversal dan koreksi generik', () => {
 
       expect(hasil.tersimpan, hasil.errors.join(' ')).toBe(true);
       expect(hasil.jurnalBaru?.tanggal).toBe('2026-01-03');
+    } finally {
+      db.close();
+    }
+  });
+});
+
+describe('T-PT04 — guard 1050 pada koreksi/reversal piutang', () => {
+  function catatPiutang(
+    db: ReturnType<typeof openDb>,
+    id: string,
+    tanggal: string,
+    nominal: number,
+    noBukti: string,
+  ): void {
+    insertJurnalTervalidasi(
+      db,
+      {
+        id,
+        tanggal,
+        no_bukti: noBukti,
+        keterangan: 'Catat piutang',
+        jenis: 'PIUTANG',
+      },
+      pasangan('1050', '4005', nominal),
+    );
+  }
+
+  function lunasPiutang(
+    db: ReturnType<typeof openDb>,
+    id: string,
+    tanggal: string,
+    nominal: number,
+    noBukti: string,
+  ): void {
+    insertJurnalTervalidasi(
+      db,
+      {
+        id,
+        tanggal,
+        no_bukti: noBukti,
+        keterangan: 'Pelunasan piutang',
+        jenis: 'TERIMA',
+      },
+      pasangan('1001', '1050', nominal),
+    );
+  }
+
+  it('reversal Catat Piutang setelah pelunasan memunculkan peringatan', () => {
+    const db = freshDb();
+    try {
+      catatPiutang(db, 'j-catat-tpt04', '2026-01-05', RP(1_000), 'JU-2026-0401');
+      lunasPiutang(db, 'j-lunas-tpt04', '2026-01-10', RP(1_000), 'JU-2026-0402');
+
+      const belum = reverseJurnal(db, 'j-catat-tpt04', 'Salah catat piutang', {
+        id: 'j-balik-catat-tpt04',
+      });
+      expect(belum.tersimpan).toBe(false);
+      expect(belum.perluKonfirmasi).toBe(true);
+      expect(belum.peringatan.join(' ')).toContain(
+        'Piutang (1050) akan menjadi minus Rp 1.000',
+      );
+      expect(belum.peringatan.join(' ')).toContain('Catat Piutang');
+      expect(jumlahJurnal(db)).toBe(2);
+
+      const lanjut = reverseJurnal(db, 'j-catat-tpt04', 'Salah catat piutang', {
+        id: 'j-balik-catat-tpt04',
+        konfirmasiPeringatan: true,
+      });
+      expect(lanjut.tersimpan, lanjut.errors.join(' ')).toBe(true);
+      expect(jumlahJurnal(db)).toBe(3);
+      expect(saldoAkun(listBarisJurnal(db), '1050', '2026-12-31')).toBe(-RP(1_000));
+    } finally {
+      db.close();
+    }
+  });
+
+  it('koreksi Catat Piutang ke bawah setelah pelunasan memunculkan peringatan', () => {
+    const db = freshDb();
+    try {
+      catatPiutang(db, 'j-catat-tpt04', '2026-01-05', RP(1_000), 'JU-2026-0401');
+      lunasPiutang(db, 'j-lunas-tpt04', '2026-01-10', RP(1_000), 'JU-2026-0402');
+
+      const pengganti: JurnalInput = {
+        header: {
+          id: 'j-catat-baru-tpt04',
+          tanggal: '2026-01-05',
+          no_bukti: 'JU-2026-0403',
+          keterangan: 'Catat piutang (koreksi)',
+          jenis: 'PIUTANG',
+        },
+        baris: pasangan('1050', '4005', RP(500)),
+      };
+
+      const belum = koreksiDanIsiUlang(
+        db,
+        'j-catat-tpt04',
+        'Nominal piutang seharusnya 500',
+        pengganti,
+        { id: 'j-balik-catat-tpt04' },
+      );
+      expect(belum.tersimpan).toBe(false);
+      expect(belum.perluKonfirmasi).toBe(true);
+      expect(belum.peringatan.join(' ')).toContain(
+        'Piutang (1050) akan menjadi minus Rp 500',
+      );
+      expect(jumlahJurnal(db)).toBe(2);
+
+      const lanjut = koreksiDanIsiUlang(
+        db,
+        'j-catat-tpt04',
+        'Nominal piutang seharusnya 500',
+        pengganti,
+        { id: 'j-balik-catat-tpt04', konfirmasiPeringatan: true },
+      );
+      expect(lanjut.tersimpan, lanjut.errors.join(' ')).toBe(true);
+      expect(jumlahJurnal(db)).toBe(4);
+      // Catat 1.000 - balik 1.000 + pengganti 500 - pelunasan 1.000 = -500.
+      expect(saldoAkun(listBarisJurnal(db), '1050', '2026-12-31')).toBe(-RP(500));
+    } finally {
+      db.close();
+    }
+  });
+
+  it('koreksi pelunasan ke bawah tidak memunculkan peringatan palsu bila saldo cukup', () => {
+    const db = freshDb();
+    try {
+      catatPiutang(db, 'j-catat-tpt04', '2026-01-05', RP(1_000), 'JU-2026-0401');
+      lunasPiutang(db, 'j-lunas-tpt04', '2026-01-10', RP(1_000), 'JU-2026-0402');
+
+      const pengganti: JurnalInput = {
+        header: {
+          id: 'j-lunas-baru-tpt04',
+          tanggal: '2026-01-10',
+          no_bukti: 'JU-2026-0403',
+          keterangan: 'Pelunasan piutang (koreksi)',
+          jenis: 'TERIMA',
+        },
+        baris: pasangan('1001', '1050', RP(500)),
+      };
+
+      const hasil = koreksiDanIsiUlang(
+        db,
+        'j-lunas-tpt04',
+        'Setoran seharusnya 500',
+        pengganti,
+        { id: 'j-balik-lunas-tpt04' },
+      );
+      expect(hasil.errors).toEqual([]);
+      expect(hasil.peringatan).toEqual([]);
+      expect(hasil.perluKonfirmasi).toBe(false);
+      expect(hasil.tersimpan, hasil.errors.join(' ')).toBe(true);
+      expect(jumlahJurnal(db)).toBe(4);
+      expect(saldoAkun(listBarisJurnal(db), '1050', '2026-12-31')).toBe(RP(500));
+    } finally {
+      db.close();
+    }
+  });
+
+  it('koreksi pelunasan yang benar-benar kurang memakai nominal saldo akhir', () => {
+    const db = freshDb();
+    try {
+      catatPiutang(db, 'j-catat-tpt04', '2026-01-05', RP(300), 'JU-2026-0401');
+      lunasPiutang(db, 'j-lunas-tpt04', '2026-01-10', RP(1_000), 'JU-2026-0402');
+
+      const pengganti: JurnalInput = {
+        header: {
+          id: 'j-lunas-baru-tpt04',
+          tanggal: '2026-01-10',
+          no_bukti: 'JU-2026-0403',
+          keterangan: 'Pelunasan piutang (koreksi)',
+          jenis: 'TERIMA',
+        },
+        baris: pasangan('1001', '1050', RP(800)),
+      };
+
+      const belum = koreksiDanIsiUlang(
+        db,
+        'j-lunas-tpt04',
+        'Setoran seharusnya 800',
+        pengganti,
+        { id: 'j-balik-lunas-tpt04' },
+      );
+      expect(belum.tersimpan).toBe(false);
+      expect(belum.perluKonfirmasi).toBe(true);
+      // Catat 300 - pelunasan koreksi 800 = -500 (saldo akhir, bukan delta 200).
+      expect(belum.peringatan.join(' ')).toContain(
+        'Piutang (1050) akan menjadi minus Rp 500',
+      );
+      expect(jumlahJurnal(db)).toBe(2);
     } finally {
       db.close();
     }
