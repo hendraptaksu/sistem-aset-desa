@@ -569,6 +569,106 @@ describe('T-PT04 — guard piutang 1050 untuk tanggal setelah jurnal', () => {
   });
 });
 
+describe('T-PT05 — validasi bentuk jurnal PIUTANG lewat postingJurnal', () => {
+  it('menyimpan bentuk Catat Piutang D 1050 / K pendapatan', () => {
+    const { db } = freshDb();
+    try {
+      const hasil = postingJurnal(db, {
+        header: header({
+          id: 'j-tpt05-catat',
+          tanggal: '2026-01-05',
+          no_bukti: 'JU-2026-0501',
+          keterangan: 'Catat piutang dari pendapatan',
+          jenis: 'PIUTANG',
+        }),
+        baris: pasangan('1050', '4005', 250_000),
+      });
+      expect(hasil.tersimpan, hasil.errors.join(' ')).toBe(true);
+      expect(jumlahJurnal(db)).toBe(1);
+    } finally {
+      db.close();
+    }
+  });
+
+  it('menolak D 1050 / K modal-3000 dan tidak menulis jurnal', () => {
+    const { db } = freshDb();
+    try {
+      const hasil = postingJurnal(db, {
+        header: header({
+          id: 'j-tpt05-modal',
+          tanggal: '2026-01-05',
+          no_bukti: 'JU-2026-0502',
+          keterangan: 'Piutang salah bentuk ke modal',
+          jenis: 'PIUTANG',
+        }),
+        baris: pasangan('1050', '3000', 250_000),
+      });
+      expect(hasil.tersimpan).toBe(false);
+      expect(hasil.errors.join(' ')).toMatch(/harus bertipe PENDAPATAN/);
+      expect(hasil.errors.join(' ')).toContain(
+        'Jurnal Piutang harus berbentuk D 1050 PIUTANG LAIN LAIN / K akun pendapatan.',
+      );
+      expect(jumlahJurnal(db)).toBe(0);
+    } finally {
+      db.close();
+    }
+  });
+
+  it('menolak bentuk TERIMA/BAYAR yang salah memakai 1050', () => {
+    const { db } = freshDb();
+    try {
+      const terimaSalah = postingJurnal(db, {
+        header: header({
+          id: 'j-tpt05-terima-salah',
+          tanggal: '2026-01-05',
+          no_bukti: 'JU-2026-0503',
+          keterangan: 'Terima uang bukan pelunasan piutang',
+          jenis: 'TERIMA',
+        }),
+        baris: pasangan('1050', '4005', 100_000),
+      });
+      expect(terimaSalah.tersimpan).toBe(false);
+      expect(terimaSalah.errors.join(' ')).toMatch(/Terima Uang yang memakai 1050/);
+
+      const bayarSalah = postingJurnal(db, {
+        header: header({
+          id: 'j-tpt05-bayar-salah',
+          tanggal: '2026-01-05',
+          no_bukti: 'JU-2026-0504',
+          keterangan: 'Bayar memakai piutang',
+          jenis: 'BAYAR',
+        }),
+        baris: pasangan('5000', '1050', 100_000),
+      });
+      expect(bayarSalah.tersimpan).toBe(false);
+      expect(bayarSalah.errors.join(' ')).toMatch(/Jurnal Bayar tidak boleh memakai akun 1050/);
+      expect(jumlahJurnal(db)).toBe(0);
+    } finally {
+      db.close();
+    }
+  });
+
+  it('tetap mengizinkan UMUM 1050 untuk koreksi data lama', () => {
+    const { db } = freshDb();
+    try {
+      const hasil = postingJurnal(db, {
+        header: header({
+          id: 'j-tpt05-umum-lama',
+          tanggal: '2026-01-05',
+          no_bukti: 'JU-2026-0505',
+          keterangan: 'Koreksi piutang data lama',
+          jenis: 'UMUM',
+        }),
+        baris: pasangan('1050', '3000', 100_000),
+      });
+      expect(hasil.tersimpan, hasil.errors.join(' ')).toBe(true);
+      expect(jumlahJurnal(db)).toBe(1);
+    } finally {
+      db.close();
+    }
+  });
+});
+
 describe('AKT-06 — audit override peringatan + alasan', () => {
   /** Kas 1001 Rp1.000; pengeluaran Rp1.500 memicu peringatan kas minus. */
   function siapkanKasMinus(db: ReturnType<typeof openDb>) {

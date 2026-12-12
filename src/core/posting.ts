@@ -144,6 +144,23 @@ export const PESAN_AKUN_KONTROL_PINJAMAN_UMUM =
   'Akun 2050 HUTANG LAIN-LAIN adalah akun kontrol pinjaman dan tidak boleh diposting lewat Jurnal Umum. Gunakan menu Pinjaman LPD (atau 2060 HUTANG USAHA untuk utang usaha).';
 
 /**
+ * T-PT05: bentuk baku jurnal Piutang. Catat Piutang mengakui pendapatan tanpa
+ * kas masuk, sehingga 1050 wajib di sisi debit dan lawannya wajib akun
+ * PENDAPATAN di sisi kredit. Pesan ini ditempel pada setiap penolakan bentuk
+ * agar operator langsung tahu jurnal yang benar.
+ */
+export const PESAN_BENTUK_JURNAL_PIUTANG =
+  'Jurnal Piutang harus berbentuk D 1050 PIUTANG LAIN LAIN / K akun pendapatan.';
+
+/** T-PT05 (opsional): pelunasan piutang hanya boleh D kas/bank / K 1050. */
+export const PESAN_BENTUK_JURNAL_TERIMA_PIUTANG =
+  'Jurnal Terima Uang yang memakai 1050 PIUTANG LAIN LAIN harus berbentuk D kas/bank / K 1050 PIUTANG LAIN LAIN.';
+
+/** T-PT05 (opsional): pelunasan piutang bukan pengeluaran, jadi BAYAR dilarang. */
+export const PESAN_BAYAR_MEMAKAI_PIUTANG =
+  'Jurnal Bayar tidak boleh memakai akun 1050 PIUTANG LAIN LAIN. Pelunasan piutang dicatat lewat form Terima Uang (D kas/bank / K 1050).';
+
+/**
  * T-A05: jurnal pembukaan bukan operasi laba rugi. Akun PENDAPATAN/BEBAN
  * ditolak untuk SALDO_AWAL (termasuk pemanggilan langsung `postingSaldoAwal`)
  * dan untuk koreksi saldo awal, agar Laba Rugi tahun pertama tidak memuat
@@ -211,6 +228,9 @@ const labelAkun = (a: AkunPosting | undefined, kode: string): string =>
  * 3. Jenis jurnal konsisten dengan akun (TRANSFER kas/bank; PANJAR 1040;
  *    PIUTANG 1050; HUTANG 2050 pinjaman atau 2060 utang usaha). UMUM tidak
  *    boleh memakai akun kontrol 1040/2050, kecuali konteks koreksiSaldoAwal.
+ *    T-PT05: jenis PIUTANG wajib berbentuk D 1050 / K akun PENDAPATAN; TERIMA
+ *    yang memakai 1050 wajib D kas/bank / K 1050, dan BAYAR tidak boleh
+ *    memakai 1050.
  * 4. Jurnal penutup manual (P&L + ekuitas) ditolak, kecuali SALDO_AWAL.
  * 4a. SALDO_AWAL dan koreksi saldo awal hanya boleh memakai akun AKTIVA,
  *    KEWAJIBAN, dan EKUITAS; akun PENDAPATAN/BEBAN ditolak (T-A05).
@@ -370,6 +390,20 @@ export function validasiJurnal(
       .map((b) => String(b?.akun_kode ?? '').trim())
       .filter((kode) => petaAkun.has(kode));
 
+    // Rincian baris hanya dipakai pemeriksaan bentuk T-PT05. Nilainya aman
+    // dibaca karena pemeriksaan detail dilewati saat ada nominal salah (error
+    // umum sudah dilaporkan lebih dulu).
+    const rincianNominal = () =>
+      baris.map((b, i) => {
+        const item = b !== null && typeof b === 'object' ? b : ({} as JurnalBarisInput);
+        return {
+          no: i + 1,
+          kode: String(item.akun_kode ?? '').trim(),
+          debit: item.debit,
+          kredit: item.kredit,
+        };
+      });
+
     if (jenis === 'TRANSFER') {
       const bukanKas = kodeSah.filter((kode) => !kasDi(kode));
       if (bukanKas.length > 0)
@@ -380,8 +414,60 @@ export function validasiJurnal(
     }
     if (jenis === 'PANJAR' && !kodeSah.includes('1040'))
       errors.push('Jurnal Panjar wajib memakai akun 1040 UANG PANJAR (KAS DI MUKA).');
-    if (jenis === 'PIUTANG' && !kodeSah.includes('1050'))
-      errors.push('Jurnal Piutang wajib memakai akun 1050 PIUTANG LAIN LAIN.');
+
+    // T-PT05: bentuk jurnal Piutang ditegakkan di backend, bukan hanya di form.
+    // Jurnal ini mengakui pendapatan tanpa kas masuk, sehingga 1050 wajib debit
+    // dan setiap akun lawan wajib PENDAPATAN di sisi kredit. Jalur UMUM tidak
+    // diubah: koreksi data lama tetap boleh lewat Jurnal Umum dengan konfirmasi.
+    if (jenis === 'PIUTANG') {
+      if (!kodeSah.includes(AKUN_PIUTANG)) {
+        errors.push(
+          `Jurnal Piutang wajib memakai akun ${AKUN_PIUTANG} PIUTANG LAIN LAIN. ${PESAN_BENTUK_JURNAL_PIUTANG}`,
+        );
+      } else if (!adaNominalSalah) {
+        const rincian = rincianNominal();
+        if (!rincian.some((r) => r.kode === AKUN_PIUTANG && r.debit > 0))
+          errors.push(
+            `Jurnal Piutang wajib mendebit akun ${AKUN_PIUTANG} PIUTANG LAIN LAIN. ${PESAN_BENTUK_JURNAL_PIUTANG}`,
+          );
+        if (rincian.some((r) => r.kode === AKUN_PIUTANG && r.kredit > 0))
+          errors.push(
+            `Jurnal Piutang tidak boleh mengkredit akun ${AKUN_PIUTANG} PIUTANG LAIN LAIN. ${PESAN_BENTUK_JURNAL_PIUTANG}`,
+          );
+        for (const r of rincian) {
+          if (r.kode === AKUN_PIUTANG) continue;
+          const akunBaris = petaAkun.get(r.kode);
+          if (!akunBaris) continue;
+          if (r.kredit <= 0)
+            errors.push(
+              `Baris ${r.no}: akun ${labelAkun(akunBaris, r.kode)} harus berada di sisi kredit. ${PESAN_BENTUK_JURNAL_PIUTANG}`,
+            );
+          else if (akunBaris.tipe !== 'PENDAPATAN')
+            errors.push(
+              `Baris ${r.no}: akun ${labelAkun(akunBaris, r.kode)} harus bertipe PENDAPATAN. ${PESAN_BENTUK_JURNAL_PIUTANG}`,
+            );
+        }
+      }
+    }
+
+    // T-PT05 (opsional): kalau 1050 muncul di TERIMA, satu-satunya bentuk sah
+    // adalah pelunasan piutang D kas/bank / K 1050. BAYAR tidak boleh memakai
+    // 1050 karena pelunasan piutang bukan pengeluaran.
+    if (jenis === 'TERIMA' && kodeSah.includes(AKUN_PIUTANG) && !adaNominalSalah) {
+      const rincian = rincianNominal();
+      const adaDebitKas = rincian.some((r) => r.debit > 0 && kasDi(r.kode));
+      const adaKredit1050 = rincian.some(
+        (r) => r.kode === AKUN_PIUTANG && r.kredit > 0,
+      );
+      const adaDebit1050 = rincian.some(
+        (r) => r.kode === AKUN_PIUTANG && r.debit > 0,
+      );
+      if (!adaDebitKas || !adaKredit1050 || adaDebit1050)
+        errors.push(PESAN_BENTUK_JURNAL_TERIMA_PIUTANG);
+    }
+    if (jenis === 'BAYAR' && kodeSah.includes(AKUN_PIUTANG) && !adaNominalSalah)
+      errors.push(PESAN_BAYAR_MEMAKAI_PIUTANG);
+
     if (jenis === 'HUTANG' && !kodeSah.includes(AKUN_HUTANG) && !kodeSah.includes(AKUN_HUTANG_USAHA)) {
       // DB-16d: pembayaran angsuran bunga/denda (tanpa pokok) tidak menyentuh
       // 2050, tetapi tetap jurnal HUTANG. Hanya service pinjaman yang boleh
