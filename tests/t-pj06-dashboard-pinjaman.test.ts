@@ -19,12 +19,14 @@ import {
   batalkanPinjaman,
   buatPinjaman,
   getPinjaman,
+  listPinjaman,
   ringkasanPinjamanDashboard,
   type PinjamanAngsuranInput,
   type RingkasanPinjamanDashboard,
 } from '../src/db/pinjaman.js';
 import { postingJurnal } from '../src/db/posting.js';
 import { AKUN_MODAL } from '../src/db/coa.js';
+import { angsuranPerluDibayar } from '../src/core/pinjamanRingkasan.js';
 import { buildDashboardJurnal } from '../src/features/dashboard/dashboard.js';
 import { KartuPinjamanDashboard } from '../src/renderer/components/DashboardTab.js';
 import { formatRp } from '../src/utils/format.js';
@@ -85,15 +87,43 @@ function postPencairan(
 }
 
 function jadwal(
-  rows: Array<[ke: number, jatuhTempo: string, pokok: number]>,
+  rows: Array<[ke: number, jatuhTempo: string, pokok: number, bunga?: number]>,
 ): PinjamanAngsuranInput[] {
-  return rows.map(([ke, jatuh_tempo, pokok]) => ({
+  return rows.map(([ke, jatuh_tempo, pokok, bunga]) => ({
     ke,
     jatuh_tempo,
     pokok,
-    bunga: 0,
+    bunga: bunga ?? 0,
     catatan: `Angsuran ${ke}`,
   }));
+}
+
+function bayarAngsuran(
+  db: Database.Database,
+  opsi: {
+    id: string;
+    jurnalId: string;
+    pinjamanId: string;
+    ke: number;
+    tanggal: string;
+    pokok: number;
+    bunga?: number;
+  },
+): void {
+  const angsuran = getPinjaman(db, opsi.pinjamanId)!.angsuran!.find(
+    (a) => a.ke === opsi.ke,
+  )!;
+  const hasil = bayarAngsuranPinjaman(db, {
+    id: opsi.id,
+    jurnal_id: opsi.jurnalId,
+    pinjaman_id: opsi.pinjamanId,
+    angsuran_id: angsuran.id,
+    tanggal: opsi.tanggal,
+    akun_kas: '1001',
+    pokok: opsi.pokok,
+    bunga: opsi.bunga ?? 0,
+  });
+  expect(hasil.tersimpan, hasil.errors.join(' ')).toBe(true);
 }
 
 function buat(
@@ -113,7 +143,7 @@ function buat(
     akun_bunga: '5063',
     pokok_awal: input.total,
     sisa_pokok_awal: input.total,
-    tanggal_mulai: '2026-01-01',
+    tanggal_mulai: '2026-01-02',
     tenor_bulan: input.angsuran.length,
     jurnal_pencairan_id: input.jurnalPencairanId,
     angsuran: input.angsuran,
@@ -164,6 +194,44 @@ function fixture(): Database.Database {
     angsuran: jadwal([[1, '2026-01-20', RP(1_000_000)]]),
   });
 
+  // Pinjaman D: seluruh angsuran LUNAS dan outstanding 0; status Lunas sehingga
+  // tidak boleh dihitung aktif walau baris jadwalnya punya tanggal lewat.
+  postPencairan(db, 'j-cair-d', RP(2_000_000));
+  buat(db, {
+    id: 'pj-d',
+    kreditur: 'LPD D Lunas',
+    total: RP(2_000_000),
+    jurnalPencairanId: 'j-cair-d',
+    angsuran: jadwal([[1, '2026-01-30', RP(2_000_000)]]),
+  });
+  bayarAngsuran(db, {
+    id: 'pby-d1',
+    jurnalId: 'j-bayar-d1',
+    pinjamanId: 'pj-d',
+    ke: 1,
+    tanggal: '2026-01-30',
+    pokok: RP(2_000_000),
+  });
+
+  // Pinjaman E: pokok lunas tetapi bunga belum. Outstanding pokok 0, status
+  // tetap Aktif dan tunggakan harus membawa sisa bunga (T-PJ12).
+  postPencairan(db, 'j-cair-e', RP(1_000_000));
+  buat(db, {
+    id: 'pj-e',
+    kreditur: 'LPD E Bunga',
+    total: RP(1_000_000),
+    jurnalPencairanId: 'j-cair-e',
+    angsuran: jadwal([[1, '2026-02-01', RP(1_000_000), RP(100_000)]]),
+  });
+  bayarAngsuran(db, {
+    id: 'pby-e1',
+    jurnalId: 'j-bayar-e1',
+    pinjamanId: 'pj-e',
+    ke: 1,
+    tanggal: '2026-01-10',
+    pokok: RP(1_000_000),
+  });
+
   // Pinjaman B: pencairan yang kemudian dibatalkan; tidak boleh ikut dihitung.
   postPencairan(db, 'j-cair-b', RP(4_000_000));
   buat(db, {
@@ -199,14 +267,16 @@ describe('T-PJ06 — ringkasan pinjaman dashboard (adapter DB)', () => {
 
     const ringkasan = ringkasanPinjamanDashboard(db, { sekarang: SEKARANG });
 
-    expect(ringkasan.jumlah_aktif).toBe(2);
-    // A: 15jt − 3jt (angsuran ke-1 lunas) = 12jt; C: 1jt.
+    expect(ringkasan.jumlah_aktif).toBe(3);
+    // A: 15jt − 3jt (angsuran ke-1 lunas) = 12jt; C: 1jt; E: pokok 0.
+    // D (Lunas) tidak dihitung walau sebelumnya punya pokok 2jt.
     expect(ringkasan.outstanding).toBe(RP(13_000_000));
-    expect(ringkasan.jumlah_angsuran_lewat).toBe(3);
+    expect(ringkasan.jumlah_angsuran_lewat).toBe(4);
     expect(ringkasan.angsuran_lewat.map((a) => [a.kreditur, a.ke, a.jatuh_tempo])).toEqual([
       ['LPD A', 2, '2026-01-10'],
       ['Amanah', 1, '2026-01-20'],
       ['LPD A', 3, '2026-01-20'],
+      ['LPD E Bunga', 1, '2026-02-01'],
     ]);
     expect(ringkasan.angsuran_lewat[0]).toMatchObject({
       pinjaman_id: 'pj-a',
@@ -215,13 +285,34 @@ describe('T-PJ06 — ringkasan pinjaman dashboard (adapter DB)', () => {
       jatuh_tempo: '2026-01-10',
       pokok: RP(3_000_000),
       sisa_pokok: RP(3_000_000),
+      sisa_bunga: 0,
     });
     expect(ringkasan.angsuran_lewat[1]).toMatchObject({
       pinjaman_id: 'pj-c',
       kreditur: 'Amanah',
       ke: 1,
       sisa_pokok: RP(1_000_000),
+      sisa_bunga: 0,
     });
+    // T-PJ12: tunggakan bunga tetap tampil walau sisa pokok sudah 0.
+    expect(ringkasan.angsuran_lewat[3]).toMatchObject({
+      pinjaman_id: 'pj-e',
+      kreditur: 'LPD E Bunga',
+      sisa_pokok: 0,
+      sisa_bunga: RP(100_000),
+    });
+
+    // Test silang: baris dashboard harus ada di Perlu dibayar dengan sisa sama.
+    const perlu = angsuranPerluDibayar(listPinjaman(db), SEKARANG);
+    const kunciPerlu = new Map(
+      perlu.map((b) => [`${b.pinjaman.id}:${b.angsuran.ke}`, b]),
+    );
+    for (const a of ringkasan.angsuran_lewat) {
+      const baris = kunciPerlu.get(`${a.pinjaman_id}:${a.ke}`);
+      expect(baris, `${a.pinjaman_id}:${a.ke}`).toBeDefined();
+      expect(baris!.sisaPokok).toBe(a.sisa_pokok);
+      expect(baris!.sisaBunga).toBe(a.sisa_bunga);
+    }
   });
 
   it('tidak menghitung angsuran LUNAS, tanggal hari ini, atau pinjaman batal', () => {
@@ -241,6 +332,10 @@ describe('T-PJ06 — ringkasan pinjaman dashboard (adapter DB)', () => {
     // Pinjaman DIBATALKAN tidak menyumbang jumlah, outstanding, atau tunggakan.
     expect(
       ringkasan.angsuran_lewat.some((a) => a.kreditur === 'Koperasi Batal'),
+    ).toBe(false);
+    // T-PJ12: pinjaman Lunas juga tidak dihitung, termasuk tunggakan lamanya.
+    expect(
+      ringkasan.angsuran_lewat.some((a) => a.pinjaman_id === 'pj-d'),
     ).toBe(false);
     expect(ringkasan.angsuran_lewat.every((a) => a.jatuh_tempo < SEKARANG)).toBe(
       true,
@@ -267,6 +362,7 @@ describe('T-PJ06 — kartu dashboard pinjaman', () => {
     jatuh_tempo: `2026-01-${String(i + 1).padStart(2, '0')}`,
     pokok: RP(1_000_000),
     sisa_pokok: RP(500_000),
+    sisa_bunga: 0,
   }));
   const ringkasan: RingkasanPinjamanDashboard = {
     jumlah_aktif: 2,
@@ -294,6 +390,25 @@ describe('T-PJ06 — kartu dashboard pinjaman', () => {
     expect(html).not.toContain('Kreditur 6');
     expect(html).toContain('…dan 2 lainnya.');
     expect(html).toContain('Buka Pinjaman LPD');
+  });
+
+  it('T-PJ12: menampilkan sisa bunga dan tidak menulis sisa Rp 0 untuk tunggakan bunga', () => {
+    const html = renderToStaticMarkup(
+      createElement(KartuPinjamanDashboard, {
+        pinjaman: {
+          ...ringkasan,
+          angsuran_lewat: [
+            { ...tunggakan[0]!, sisa_pokok: 0, sisa_bunga: RP(100_000) },
+          ],
+          jumlah_angsuran_lewat: 1,
+        },
+        onBukaTab: () => undefined,
+      }),
+    );
+    expect(html).toContain(`sisa ${formatRp(RP(100_000))}`);
+    expect(html).toContain(`pokok ${formatRp(0)}`);
+    expect(html).toContain(`bunga ${formatRp(RP(100_000))}`);
+    expect(html).not.toContain(`sisa ${formatRp(0)}`);
   });
 
   it('tanpa data pinjaman tetap aman: nol dan tanpa peringatan', () => {

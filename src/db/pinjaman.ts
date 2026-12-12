@@ -37,14 +37,21 @@ import {
   akunBolehDiposting,
 } from './coa.js';
 import {
+  rekonsiliasiGl2050,
   saldoAwal2050,
   totalSisaPokokBerjalan,
 } from './pinjamanRekonsiliasi.js';
 import { postingJurnal } from './posting.js';
+import {
+  catatAuditPeriodeTertutup,
+  periksaPeriodeSubledger,
+} from './pinjamanPeriode.js';
 import { catatAudit, getAkun, getJurnalDetail, listAkun } from './repository.js';
 import { formatRp } from '../utils/format.js';
 import { tanggalLokal } from '../utils/tanggal.js';
 import { ringkasanAngsuran } from '../core/pinjamanAngsuran.js';
+import { sisaAngsuran } from '../core/pinjamanRingkasan.js';
+import { statusPinjaman } from '../core/pinjamanStatus.js';
 import { postingReversalTertaut } from './reversal.js';
 import {
   hitungMutasiPinjaman,
@@ -67,6 +74,18 @@ export const AKUN_BUNGA_PINJAMAN_DEFAULT = AKUN_BUNGA_PINJAMAN;
  * tanpa mengubah skema (nominal tetap dibaca dari baris jurnal).
  */
 export const AKUN_DENDA_PINJAMAN_DEFAULT = AKUN_DENDA_PINJAMAN;
+
+/**
+ * T-PJ14: 5050 BIAYA LAIN-LAIN dipakai untuk denda pembayaran pinjaman.
+ * Memakainya sebagai akun bunga membuat denda terbaca sebagai bunga oleh
+ * `rincianPembayaranDariJurnal`, sehingga angsuran dapat tampak LUNAS padahal
+ * bunga belum dibayar. Pesan ini dipakai bersama oleh validasi buat/simpan dan
+ * koreksi header agar penolakannya konsisten.
+ */
+export const PESAN_AKUN_BUNGA_DENDA =
+  `Akun bunga pinjaman tidak boleh ${AKUN_DENDA_PINJAMAN_DEFAULT} BIAYA LAIN-LAIN: ` +
+  'akun itu dipakai untuk denda pinjaman sehingga denda dapat terhitung sebagai ' +
+  `bunga. Pilih ${AKUN_BUNGA_PINJAMAN_DEFAULT} BEBAN BUNGA PINJAMAN.`;
 
 export type PinjamanAngsuranInput = {
   ke: number;
@@ -120,6 +139,24 @@ export type HasilPinjaman = {
   pinjaman?: Pinjaman;
 };
 
+/**
+ * T-PJ16: opsi `buatPinjaman` untuk pemanggil pustaka/test. Tidak mengubah
+ * bentuk input lama; `sekarang` hanya dipakai test agar guard tanggal BERJALAN
+ * deterministik.
+ */
+export type OpsiBuatPinjaman = {
+  /** Tanggal acuan YYYY-MM-DD; default `tanggalLokal()`. */
+  sekarang?: string;
+};
+
+/** Pesan bersama guard tanggal mulai di masa depan (T-PJ16). */
+function pesanTanggalMulaiMasaDepan(tanggal: string, sekarang: string): string {
+  return (
+    `Tanggal mulai pinjaman ${tanggal} tidak boleh di masa depan ` +
+    `(hari ini ${sekarang}).`
+  );
+}
+
 /** Mode wizard pinjaman LPD (DB-16c). */
 export type ModePinjamanLpd = 'PENCAIRAN' | 'BERJALAN';
 
@@ -161,6 +198,12 @@ export type SimpanPinjamanLpdInput = {
    * tetap bisa dipakai tanpa melemahkan validasi.
    */
   alasan?: string;
+  /**
+   * T-PJ15: override eksplisit untuk mode BERJALAN yang tanggal mulainya
+   * berada di tahun tertutup. Bukan fallback `alasan` jurnal.
+   */
+  konfirmasiPeriodeTertutup?: boolean;
+  alasanPeriodeTertutup?: string;
   angsuran?: PinjamanAngsuranInput[];
   jadwal?: PinjamanAngsuranInput[];
 };
@@ -170,6 +213,10 @@ export type OpsiSimpanPinjamanLpd = {
   alasanPeringatan?: string;
   wajibSaldoAwal?: boolean;
   konfirmasiTanpaSaldoAwal?: boolean;
+  /** T-PJ15: override eksplisit subledger BERJALAN di tahun tertutup. */
+  konfirmasiPeriodeTertutup?: boolean;
+  /** Wajib ≥5 karakter saat override periode tertutup dipakai. */
+  alasanPeriodeTertutup?: string;
   /** Tanggal acuan validasi posting (test deterministik). */
   sekarang?: string;
 };
@@ -470,6 +517,20 @@ function validasiJurnalPembayaran(
       error: `Jurnal pembayaran ${jurnalId} tidak ditemukan.`,
       rincian: { pokok: 0, bunga: 0, denda: 0, kas_keluar: 0 },
     };
+  // T-PJ16: hanya jurnal pembayaran yang boleh ditautkan. SALDO_AWAL/PANJAR/
+  // TRANSFER/PIUTANG/TERIMA/REVERSAL bukan realisasi pembayaran pinjaman;
+  // HUTANG adalah builder resmi, sedangkan BAYAR/UMUM adalah jurnal manual
+  // legacy/test yang sudah didukung. Guard hanya untuk tautan baru.
+  const jenis = String(detail.jurnal.jenis);
+  if (!JENIS_JURNAL_TAUTAN_PEMBAYARAN.has(jenis))
+    return {
+      error:
+        `Jurnal pembayaran ${jurnalId} berjenis ${jenis}; hanya jurnal ` +
+        'HUTANG, BAYAR, atau UMUM yang boleh ditautkan sebagai pembayaran ' +
+        'pinjaman. Jurnal SALDO_AWAL/PANJAR/TRANSFER/PIUTANG/TERIMA/REVERSAL ' +
+        'tidak boleh ditautkan.',
+      rincian: { pokok: 0, bunga: 0, denda: 0, kas_keluar: 0 },
+    };
   if (!jurnalSeimbang(detail))
     return {
       error: `Jurnal pembayaran ${jurnalId} tidak seimbang (total debit harus sama dengan kredit).`,
@@ -509,7 +570,153 @@ function validasiJurnalPembayaran(
       error: `Jurnal pembayaran ${jurnalId} tidak memuat kredit kas/bank.`,
       rincian,
     };
+  // T-PJ16: pembayaran pinjaman tidak boleh mengkredit akun bunga pinjaman
+  // atau akun BEBAN (denda). Pemeriksaan neto menangkap kredit murni;
+  // pemindaian baris menangkap kredit beban yang tertutup debit beban lain.
+  if (rincian.bunga < 0)
+    return {
+      error:
+        `Jurnal pembayaran ${jurnalId} menghasilkan bunga ` +
+        `${formatRp(rincian.bunga)} (negatif); pembayaran pinjaman tidak ` +
+        'boleh mengkredit akun bunga pinjaman.',
+      rincian,
+    };
+  if (rincian.denda < 0)
+    return {
+      error:
+        `Jurnal pembayaran ${jurnalId} menghasilkan denda ` +
+        `${formatRp(rincian.denda)} (negatif); pembayaran pinjaman tidak ` +
+        'boleh mengkredit akun BEBAN.',
+      rincian,
+    };
+  const akunBeban = new Map(listAkun(db).map((a) => [a.kode, a]));
+  const kreditBeban = detail.baris.filter((b) => {
+    if (angka(b.kredit) <= 0) return false;
+    const kode = String(b.akun_kode);
+    return kode === akunBunga || akunBeban.get(kode)?.tipe === 'BEBAN';
+  });
+  if (kreditBeban.length > 0) {
+    const rincianKredit = kreditBeban
+      .map((b) => `${String(b.akun_kode)} ${formatRp(angka(b.kredit))}`)
+      .join(', ');
+    return {
+      error:
+        `Jurnal pembayaran ${jurnalId} mengkredit akun bunga/BEBAN ` +
+        `(${rincianKredit}); pembayaran pinjaman tidak boleh mengkredit ` +
+        'beban. Perbaiki jurnalnya agar bunga/denda berada di sisi debit.',
+      rincian,
+    };
+  }
   return { error: null, rincian };
+}
+
+/**
+ * T-PJ16: jenis jurnal yang boleh ditautkan sebagai pembayaran pinjaman.
+ * `HUTANG` dipakai builder pembayaran; `BAYAR` dan `UMUM` dipertahankan untuk
+ * jurnal manual legacy/test yang sudah didukung sebelumnya. Jenis lain
+ * (SALDO_AWAL/PANJAR/TRANSFER/PIUTANG/TERIMA/REVERSAL) bukan pembayaran.
+ */
+const JENIS_JURNAL_TAUTAN_PEMBAYARAN: ReadonlySet<string> = new Set([
+  'HUTANG',
+  'BAYAR',
+  'UMUM',
+]);
+
+/**
+ * T-PJ16: validasi jurnal pencairan saat `buatPinjaman` dipanggil langsung
+ * (jalur pustaka). Jurnal yang sah hanya **D akun kas pinjaman / K 2050**
+ * sebesar `pokok_awal`, bertanggal `tanggal_mulai`. Jurnal lama tidak diubah;
+ * guard ini hanya menolak tautan baru.
+ */
+function validasiJurnalPencairan(
+  db: Database.Database,
+  detail: { jurnal: Jurnal; baris: JurnalBaris[] },
+  akunKasKode: string,
+  pokokAwal: number,
+  tanggalMulai: string,
+): string[] {
+  const errors: string[] = [];
+  const id = detail.jurnal.id;
+  const akun = new Map(listAkun(db).map((a) => [a.kode, a]));
+  let debitKasUtama = 0;
+  let kreditKasUtama = 0;
+  let debitKasLain = 0;
+  let kreditKasLain = 0;
+  let debitHutang = 0;
+  let kreditHutang = 0;
+  let debitLain = 0;
+  let kreditLain = 0;
+  const akunLain = new Set<string>();
+  const akunKasLain = new Set<string>();
+
+  for (const b of detail.baris) {
+    const kode = String(b.akun_kode);
+    const debit = angka(b.debit);
+    const kredit = angka(b.kredit);
+    if (kode === akunKasKode) {
+      debitKasUtama += debit;
+      kreditKasUtama += kredit;
+    } else if (akun.get(kode)?.is_kas) {
+      debitKasLain += debit;
+      kreditKasLain += kredit;
+      akunKasLain.add(kode);
+    } else if (kode === AKUN_HUTANG) {
+      debitHutang += debit;
+      kreditHutang += kredit;
+    } else {
+      debitLain += debit;
+      kreditLain += kredit;
+      akunLain.add(kode);
+    }
+  }
+
+  if (isInt(pokokAwal) && pokokAwal > 0) {
+    const netoKas =
+      debitKasUtama + debitKasLain - kreditKasUtama - kreditKasLain;
+    if (netoKas !== pokokAwal)
+      errors.push(
+        `Jurnal pencairan ${id}: debit neto akun kas ${formatRp(netoKas)} ` +
+          `harus sama dengan pokok awal ${formatRp(pokokAwal)}.`,
+      );
+    const netoHutang = kreditHutang - debitHutang;
+    if (netoHutang !== pokokAwal)
+      errors.push(
+        `Jurnal pencairan ${id}: kredit neto ${AKUN_HUTANG} ` +
+          `${formatRp(netoHutang)} harus sama dengan pokok awal ` +
+          `${formatRp(pokokAwal)}.`,
+      );
+  }
+  if (debitKasLain > 0 || kreditKasLain > 0)
+    errors.push(
+      `Jurnal pencairan ${id} memakai akun kas lain ` +
+        `(${[...akunKasLain].sort().join(', ')}) di luar akun kas pinjaman ` +
+        `${akunKasKode} (debit ${formatRp(debitKasLain)}, kredit ` +
+        `${formatRp(kreditKasLain)}); baris kas hanya boleh pada akun itu.`,
+    );
+  if (kreditKasUtama > 0)
+    errors.push(
+      `Jurnal pencairan ${id} tidak boleh mengkredit akun kas ` +
+        `${akunKasKode} ${formatRp(kreditKasUtama)}; pencairan hanya ` +
+        'mendebit kas.',
+    );
+  if (debitHutang > 0)
+    errors.push(
+      `Jurnal pencairan ${id} tidak boleh mendebit ${AKUN_HUTANG} ` +
+        `${formatRp(debitHutang)}; akun itu hanya dikredit sebesar pokok awal.`,
+    );
+  if (debitLain > 0 || kreditLain > 0)
+    errors.push(
+      `Jurnal pencairan ${id} memuat akun lain (${[...akunLain].sort().join(', ') || '-'}) ` +
+        `di luar kas ${akunKasKode} dan ${AKUN_HUTANG}: debit ` +
+        `${formatRp(debitLain)}, kredit ${formatRp(kreditLain)}. Jurnal ` +
+        `pencairan hanya boleh D kas / K ${AKUN_HUTANG}.`,
+    );
+  if (detail.jurnal.tanggal !== tanggalMulai)
+    errors.push(
+      `Tanggal jurnal pencairan ${id} (${detail.jurnal.tanggal}) harus sama ` +
+        `dengan tanggal mulai pinjaman (${tanggalMulai}).`,
+    );
+  return errors;
 }
 
 /** Satu akun BEBAN lain (bukan akun bunga pinjaman) beserta debit neto-nya. */
@@ -626,6 +833,7 @@ function lengkapiPinjaman(db: Database.Database, row: Row): Pinjaman {
 export function buatPinjaman(
   db: Database.Database,
   input: BuatPinjamanInput,
+  opsi: OpsiBuatPinjaman = {},
 ): HasilPinjaman {
   const data = (input ?? {}) as BuatPinjamanInput;
   const errors: string[] = [];
@@ -652,15 +860,18 @@ export function buatPinjaman(
   const akunBungaKode =
     teks(data.akun_bunga ?? data.akunBunga) || AKUN_BUNGA_PINJAMAN_DEFAULT;
   const akunBunga = getAkun(db, akunBungaKode);
-  if (
+  if (akunBungaKode === AKUN_DENDA_PINJAMAN_DEFAULT) {
+    errors.push(PESAN_AKUN_BUNGA_DENDA);
+  } else if (
     !akunBunga ||
     !akunBunga.aktif ||
     akunBunga.tipe !== 'BEBAN' ||
     !akunBolehDiposting(akunBungaKode, akunBunga.aktif, { dikenal: true })
-  )
+  ) {
     errors.push(
       `Akun bunga pinjaman wajib akun BEBAN yang aktif (default ${AKUN_BUNGA_PINJAMAN_DEFAULT}).`,
     );
+  }
 
   const pokokAwal = data.pokok_awal ?? data.pokokAwal;
   if (!isInt(pokokAwal) || pokokAwal <= 0)
@@ -677,6 +888,11 @@ export function buatPinjaman(
   const tanggalMulaiValid = tanggalKalenderValid(tanggalMulai);
   if (!tanggalMulaiValid)
     errors.push('Tanggal mulai pinjaman tidak valid (YYYY-MM-DD).');
+  // T-PJ16: pinjaman baru/berjalan tidak boleh dimulai di masa depan. Tanggal
+  // acuan dapat diinjeksi test lewat `opsi.sekarang` tanpa mengubah pemanggil.
+  const sekarang = teks(opsi.sekarang) || tanggalLokal();
+  if (tanggalMulaiValid && tanggalMulai > sekarang)
+    errors.push(pesanTanggalMulaiMasaDepan(tanggalMulai, sekarang));
 
   const tenorMentah = data.tenor_bulan ?? data.tenorBulan;
   let tenorBulan: number | null = null;
@@ -704,6 +920,19 @@ export function buatPinjaman(
     )
       errors.push(
         `Jurnal pencairan ${jurnalPencairanId} sudah ditautkan ke pinjaman lain.`,
+      );
+    else
+      // T-PJ16: API pustaka tidak boleh menautkan jurnal selain D kas / K 2050
+      // sebesar pokok awal dan bertanggal tanggal_mulai. Lebih dari satu
+      // masalah dilaporkan sekaligus agar operator dapat memperbaiki jurnal.
+      errors.push(
+        ...validasiJurnalPencairan(
+          db,
+          detail,
+          akunKasKode,
+          Number(pokokAwal),
+          tanggalMulai,
+        ),
       );
   }
 
@@ -908,7 +1137,17 @@ export function simpanPinjamanLpd(
 
   const kreditur = teks(data.kreditur);
   const tanggal = teks(data.tanggal ?? data.tanggal_mulai ?? data.tanggalMulai);
+  // T-PJ16: tolak tanggal mulai masa depan sebelum mode PENCAIRAN memposting
+  // jurnal. Mode BERJALAN tidak membuat jurnal sehingga guard ini satu-satunya
+  // pintu; tanggal acuan test dapat diinjeksi lewat `opsi.sekarang`.
+  const sekarang = teks(opsi.sekarang) || tanggalLokal();
+  if (tanggalKalenderValid(tanggal) && tanggal > sekarang)
+    return { ...gagal(pesanTanggalMulaiMasaDepan(tanggal, sekarang)), mode };
   const akunBunga = teks(data.akun_bunga ?? data.akunBunga) || AKUN_BUNGA_PINJAMAN_DEFAULT;
+  // T-PJ14: tolak lebih awal agar mode PENCAIRAN tidak sempat memposting
+  // jurnal pencairan sebelum `buatPinjaman` menolak akun bunga denda.
+  if (akunBunga === AKUN_DENDA_PINJAMAN_DEFAULT)
+    return { ...gagal(PESAN_AKUN_BUNGA_DENDA), mode };
   const pokokMentah = data.pokok ?? data.pokok_awal ?? data.pokokAwal;
   const sisaMentah =
     data.sisa_pokok ??
@@ -925,6 +1164,26 @@ export function simpanPinjamanLpd(
   }
 
   const jadwal = data.angsuran ?? data.jadwal;
+
+  // T-PJ15: mode BERJALAN tidak membuat jurnal sehingga tidak terlihat oleh
+  // kunci periode. Default-tolak bila tanggal_mulai di tahun tertutup;
+  // override hanya lewat field eksplisit + alasan, dan auditnya ditulis dalam
+  // transaksi yang sama dengan pembuatan pinjaman.
+  const periode =
+    mode === 'BERJALAN'
+      ? periksaPeriodeSubledger(db, tanggal, {
+          konfirmasiPeriodeTertutup:
+            data.konfirmasiPeriodeTertutup ?? opsi.konfirmasiPeriodeTertutup,
+          alasanPeriodeTertutup:
+            data.alasanPeriodeTertutup ?? opsi.alasanPeriodeTertutup,
+        })
+      : null;
+  if (periode && !periode.boleh)
+    return {
+      ...gagal(periode.pesan ?? 'Periode tertutup membutuhkan konfirmasi.'),
+      perluKonfirmasi: periode.perluKonfirmasi,
+      mode,
+    };
 
   try {
     const simpan = db.transaction((): HasilSimpanPinjamanLpd => {
@@ -980,20 +1239,24 @@ export function simpanPinjamanLpd(
       const totalBerjalan =
         mode === 'BERJALAN' ? totalSisaPokokBerjalan(db) + nominal : 0;
 
-      const hasil = buatPinjaman(db, {
-        ...(teks(data.id) ? { id: teks(data.id) } : {}),
-        kreditur,
-        akun_kas: akunKas,
-        akun_bunga: akunBunga,
-        pokok_awal: nominal,
-        sisa_pokok_awal: nominal,
-        tanggal_mulai: tanggal,
-        tenor_bulan:
-          data.tenor ?? data.tenor_bulan ?? data.tenorBulan ?? null,
-        jurnal_pencairan_id: jurnalId,
-        catatan: teks(data.catatan),
-        angsuran: jadwal ?? [],
-      });
+      const hasil = buatPinjaman(
+        db,
+        {
+          ...(teks(data.id) ? { id: teks(data.id) } : {}),
+          kreditur,
+          akun_kas: akunKas,
+          akun_bunga: akunBunga,
+          pokok_awal: nominal,
+          sisa_pokok_awal: nominal,
+          tanggal_mulai: tanggal,
+          tenor_bulan:
+            data.tenor ?? data.tenor_bulan ?? data.tenorBulan ?? null,
+          jurnal_pencairan_id: jurnalId,
+          catatan: teks(data.catatan),
+          angsuran: jadwal ?? [],
+        },
+        { sekarang },
+      );
       // Jangan `return` gagal di sini: transaksi luar harus di-rollback agar
       // jurnal pencairan yang sudah diposting tidak tertinggal.
       if (!hasil.tersimpan || !hasil.pinjaman)
@@ -1033,6 +1296,23 @@ export function simpanPinjamanLpd(
           baru: { pinjaman_id: pinjaman.id, jurnal },
           ref_type: 'pinjaman',
           ref_id: pinjaman.id,
+        });
+      }
+      if (
+        mode === 'BERJALAN' &&
+        periode?.terkunci &&
+        periode.boleh &&
+        periode.tahun !== null
+      ) {
+        catatAuditPeriodeTertutup(db, {
+          id: pinjaman.id,
+          aksi: 'SIMPAN-BERJALAN',
+          tahun: periode.tahun,
+          tanggalAcuan: periode.tanggalAcuan ?? tanggal,
+          tanggalMulai: pinjaman.tanggal_mulai,
+          lama: null,
+          baru: { pinjaman },
+          alasan: teks(data.alasanPeriodeTertutup ?? opsi.alasanPeriodeTertutup),
         });
       }
 
@@ -1078,15 +1358,20 @@ export type AngsuranLewatDashboard = {
   ke: number;
   jatuh_tempo: string;
   pokok: number;
-  /** Sisa pokok angsuran turunan; sama dengan `pokok` bila belum dibayar. */
-  sisa_pokok?: number;
+  /** Sisa pokok angsuran turunan; 0 bila pokok baris sudah dibayar. */
+  sisa_pokok: number;
+  /** Sisa bunga angsuran turunan; bisa > 0 walau sisa pokok 0 (T-PJ12). */
+  sisa_bunga: number;
 };
 
 /** Ringkasan pinjaman LPD untuk kartu dashboard (T-PJ06). */
 export type RingkasanPinjamanDashboard = {
-  /** Jumlah pinjaman berstatus AKTIF; DIBATALKAN tidak dihitung. */
+  /**
+   * Jumlah pinjaman berstatus Aktif menurut `statusPinjaman`: DIBATALKAN dan
+   * Lunas tidak dihitung, sedangkan pokok 0 + bunga belum tetap dihitung.
+   */
   jumlah_aktif: number;
-  /** Total outstanding pinjaman aktif (turunan, bukan angka tersimpan). */
+  /** Total outstanding pinjaman yang masih punya kewajiban (status Aktif). */
   outstanding: number;
   /** Angsuran aktif dengan jatuh tempo < `sekarang` dan status belum LUNAS. */
   angsuran_lewat: AngsuranLewatDashboard[];
@@ -1094,24 +1379,27 @@ export type RingkasanPinjamanDashboard = {
 };
 
 /**
- * Adapter DB untuk kartu dashboard pinjaman LPD (T-PJ06).
+ * Adapter DB untuk kartu dashboard pinjaman LPD (T-PJ06, T-PJ12).
  *
  * Tidak menyimpan angka baru: seluruh nominal dibaca dari `listPinjaman` yang
- * sudah menurunkan outstanding/status dari jurnal. Pinjaman DIBATALKAN tidak
- * dihitung sama sekali (pinjaman maupun angsurannya). Jatuh tempo yang sama
- * dengan `sekarang` belum dianggap lewat. Urutan stabil: tanggal, kreditur,
- * lalu nomor angsuran.
+ * sudah menurunkan outstanding/status dari jurnal. Pinjaman DIBATALKAN dan
+ * Lunas tidak dihitung sama sekali (pinjaman maupun angsurannya). Jatuh tempo
+ * yang sama dengan `sekarang` belum dianggap lewat. Urutan stabil: tanggal,
+ * kreditur, lalu nomor angsuran.
  */
 export function ringkasanPinjamanDashboard(
   db: Database.Database,
   opsi: { sekarang?: string } = {},
 ): RingkasanPinjamanDashboard {
   const sekarang = teks(opsi.sekarang) || tanggalLokal();
-  const aktif = listPinjaman(db).filter((p) => p.status !== 'DIBATALKAN');
+  const aktif = listPinjaman(db).filter(
+    (p) => statusPinjaman(p).status === 'Aktif',
+  );
   const angsuranLewat: AngsuranLewatDashboard[] = [];
   for (const pinjaman of aktif) {
     for (const angsuran of pinjaman.angsuran ?? []) {
-      if (angsuran.status === 'LUNAS') continue;
+      const sisa = sisaAngsuran(angsuran);
+      if (sisa.status === 'LUNAS') continue;
       if (angsuran.jatuh_tempo >= sekarang) continue;
       angsuranLewat.push({
         pinjaman_id: pinjaman.id,
@@ -1119,9 +1407,8 @@ export function ringkasanPinjamanDashboard(
         ke: angsuran.ke,
         jatuh_tempo: angsuran.jatuh_tempo,
         pokok: angsuran.pokok,
-        ...(angsuran.sisa_pokok !== undefined
-          ? { sisa_pokok: angsuran.sisa_pokok }
-          : {}),
+        sisa_pokok: sisa.sisaPokok,
+        sisa_bunga: sisa.sisaBunga,
       });
     }
   }
@@ -1229,6 +1516,16 @@ export function laporanMutasiPinjaman(
     )
     .all(pinjaman.id) as RowMutasiBaris[];
 
+  // T-PJ17: jurnal balik menandai pasangan aslinya juga bukan pembayaran
+  // aktif. Baris asli dan jurnal balik tetap ditampilkan (neto nol) agar
+  // mutasi cocok dengan GL, tetapi `jumlah_pembayaran` hanya menghitung
+  // catatan yang masih aktif.
+  const pembatalan = new Map<string, Jurnal>();
+  for (const r of pembayaranRows) {
+    const batal = jurnalPembatalan(db, r.jurnal_id);
+    if (batal) pembatalan.set(String(r.jurnal_id), batal);
+  }
+
   const pembayaran: PembayaranMutasiPinjaman[] = pembayaranRows.map((r) => ({
     id: String(r.id),
     jurnal_id: String(r.jurnal_id),
@@ -1241,6 +1538,7 @@ export function laporanMutasiPinjaman(
     catatan: String(r.catatan ?? ''),
     no_bukti: String(r.no_bukti ?? ''),
     keterangan: String(r.keterangan ?? ''),
+    dibatalkan: pembatalan.has(String(r.jurnal_id)),
   }));
 
   const baris: BarisMutasiJurnal[] = barisRows.map((r) => ({
@@ -1253,13 +1551,13 @@ export function laporanMutasiPinjaman(
   // Pembatalan juga kejadian jurnal: tampilkan lawannya agar mutasi dan GL
   // cocok pada setiap periode, bukan menghapus kuitansi asli dari histori.
   for (const r of pembayaranRows) {
-    const batal = jurnalPembatalan(db, r.jurnal_id);
+    const batal = pembatalan.get(String(r.jurnal_id));
     if (!batal) continue;
     pembayaran.push({
       id: `${r.id}:batal`, jurnal_id: batal.id, tanggal: batal.tanggal,
       tanggal_bayar: batal.tanggal, angsuran_id: r.angsuran_id,
       catatan: 'Pembatalan catatan pembayaran', no_bukti: batal.no_bukti,
-      keterangan: batal.keterangan,
+      keterangan: batal.keterangan, dibatalkan: true,
     });
     for (const b of getJurnalDetail(db, batal.id)?.baris ?? [])
       baris.push({ jurnal_id: batal.id, akun_kode: b.akun_kode, debit: b.debit, kredit: b.kredit });
@@ -1272,6 +1570,9 @@ export function laporanMutasiPinjaman(
       akun_bunga: pinjaman.akun_bunga,
       sisa_pokok_awal: pinjaman.status === 'DIBATALKAN' ? 0 : pinjaman.sisa_pokok_awal,
       tanggal_mulai: pinjaman.tanggal_mulai,
+      // T-PJ13: pinjaman tanpa jurnal pencairan adalah saldo awal tercatat
+      // (BERJALAN), bukan arus kas pencairan pada periode laporan.
+      sumber: pinjaman.jurnal_pencairan_id ? 'PENCAIRAN' : 'BERJALAN',
     },
     jadwal: (pinjaman.angsuran ?? []).map((a) => ({
       id: a.id,
@@ -1978,6 +2279,9 @@ export type KoreksiJadwalSisaPinjamanInput = {
   id: string;
   /** Alasan operator; minimal 5 karakter agar koreksi dapat diaudit. */
   alasan: string;
+  /** T-PJ15: override bila baris yang diganti berada di tahun tertutup. */
+  konfirmasiPeriodeTertutup?: boolean;
+  alasanPeriodeTertutup?: string;
   /** Baris pengganti untuk seluruh baris yang belum menerima pembayaran. */
   jadwal: JadwalKoreksiPinjamanInput[];
 };
@@ -1985,6 +2289,132 @@ export type KoreksiJadwalSisaPinjamanInput = {
 export type HasilKoreksiJadwalSisaPinjaman = HasilPinjaman & {
   pinjaman?: Pinjaman;
 };
+
+/** Baris jadwal pengganti yang sudah dinormalisasi (internal). */
+type BarisJadwalPengganti = {
+  ke: number;
+  jatuh_tempo: string;
+  pokok: number;
+  bunga: number;
+  catatan: string;
+};
+
+/**
+ * T-PJ08/T-PJ11 — validasi + builder baris jadwal pengganti.
+ *
+ * Dipakai bersama oleh `koreksiJadwalSisaPinjaman` dan
+ * `koreksiHeaderPinjamanBerjalan` agar aturan jadwal tidak diduplikasi dan
+ * perilaku T-PJ08 tetap identik:
+ * - nomor `ke` naik melewati nomor baris terkunci terakhir;
+ * - tanggal pertama ≥ hari ini dan ≥ jatuh tempo baris terkunci terakhir;
+ * - tanggal tidak mundur antarbaris;
+ * - pokok/bunga bulat ≥ 0 dan tidak boleh sama-sama 0;
+ * - total pokok seluruh baris pengganti tepat `sisa`.
+ *
+ * `sisa` adalah total pokok yang wajib dibagi ke baris pengganti (boleh 0
+ * untuk baris bunga saja pada T-PJ11). Fungsi tidak menyentuh DB.
+ */
+function bangunJadwalPenggantiKoreksi(input: {
+  jadwalMentah: unknown;
+  sisa: number;
+  terkunci: readonly PinjamanAngsuran[];
+}): { errors: string[]; jadwal: BarisJadwalPengganti[] } {
+  const jadwal: BarisJadwalPengganti[] = [];
+  const errors: string[] = [];
+  if (!Array.isArray(input.jadwalMentah) || input.jadwalMentah.length === 0) {
+    errors.push('Jadwal koreksi wajib berisi minimal satu baris.');
+    return { errors, jadwal };
+  }
+
+  const keTerkunciTerakhir = input.terkunci.reduce(
+    (maks, a) => Math.max(maks, a.ke),
+    0,
+  );
+  const hariIni = tanggalLokal();
+  const jatuhTempoTerkunciTerakhir = input.terkunci.reduce(
+    (maks, a) => (a.jatuh_tempo > maks ? a.jatuh_tempo : maks),
+    '',
+  );
+  let keSebelumnya = keTerkunciTerakhir;
+  let tanggalSebelumnya = '';
+  for (let i = 0; i < input.jadwalMentah.length; i += 1) {
+    const it = (input.jadwalMentah[i] ?? {}) as JadwalKoreksiPinjamanInput;
+    const label = `Jadwal koreksi baris ${i + 1}`;
+    const ke = it.ke;
+    if (!isInt(ke) || ke <= 0) {
+      errors.push(`${label}: nomor ke harus bilangan bulat lebih dari 0.`);
+    } else if (ke <= keSebelumnya) {
+      errors.push(
+        `${label}: nomor ke harus naik dan tidak boleh ganda ` +
+          `(${ke} setelah ${keSebelumnya}).`,
+      );
+    } else {
+      keSebelumnya = ke;
+    }
+
+    const jatuhTempo = teks(it.jatuh_tempo ?? it.jatuhTempo);
+    if (!tanggalKalenderValid(jatuhTempo)) {
+      errors.push(`${label}: tanggal jatuh tempo tidak valid (YYYY-MM-DD).`);
+    } else {
+      if (i === 0) {
+        if (jatuhTempo < hariIni)
+          errors.push(
+            `${label}: tanggal jatuh tempo ${jatuhTempo} tidak boleh sebelum hari ini (${hariIni}).`,
+          );
+        if (
+          jatuhTempoTerkunciTerakhir &&
+          jatuhTempo < jatuhTempoTerkunciTerakhir
+        )
+          errors.push(
+            `${label}: tanggal jatuh tempo ${jatuhTempo} tidak boleh sebelum ` +
+              `jatuh tempo terakhir baris terkunci (${jatuhTempoTerkunciTerakhir}).`,
+          );
+      }
+      if (tanggalSebelumnya && jatuhTempo < tanggalSebelumnya) {
+        errors.push(
+          `${label}: tanggal jatuh tempo tidak boleh mundur dari baris sebelumnya (${tanggalSebelumnya}).`,
+        );
+      } else {
+        tanggalSebelumnya = jatuhTempo;
+      }
+    }
+
+    if (!isInt(it.pokok) || it.pokok < 0)
+      errors.push(`${label}: pokok harus bilangan bulat ≥ 0 (satuan sen).`);
+    if (!isInt(it.bunga) || it.bunga < 0)
+      errors.push(`${label}: bunga harus bilangan bulat ≥ 0 (satuan sen).`);
+    if (
+      isInt(it.pokok) &&
+      isInt(it.bunga) &&
+      it.pokok === 0 &&
+      it.bunga === 0
+    )
+      errors.push(
+        `${label}: pokok dan bunga tidak boleh sama-sama 0; baris tanpa kewajiban bukan angsuran.`,
+      );
+
+    jadwal.push({
+      ke: Number(ke),
+      jatuh_tempo: jatuhTempo,
+      pokok: Number(it.pokok),
+      bunga: Number(it.bunga),
+      catatan: teks(it.catatan),
+    });
+  }
+
+  if (
+    jadwal.every((r) => isInt(r.pokok)) &&
+    jadwal.reduce((s, r) => s + r.pokok, 0) !== input.sisa
+  ) {
+    const total = jadwal.reduce((s, r) => s + r.pokok, 0);
+    errors.push(
+      `Total pokok jadwal koreksi (${formatRp(total)}) harus sama dengan ` +
+        `sisa pokok setelah baris terkunci (${formatRp(input.sisa)}).`,
+    );
+  }
+
+  return { errors, jadwal };
+}
 
 /**
  * T-PJ08 — koreksi **rencana** jadwal sisa pinjaman yang sudah menerima
@@ -2054,6 +2484,23 @@ export function koreksiJadwalSisaPinjaman(
         return gagal('Pinjaman tidak memiliki baris jadwal yang dapat diganti.');
       }
 
+      // T-PJ15: tanggal acuan adalah baris yang DIGANTI, bukan baris terkunci.
+      // Bila salah satunya berada di tahun tertutup, default-tolak sampai
+      // operator memberi konfirmasi eksplisit + alasan.
+      const periode = periksaPeriodeSubledger(
+        db,
+        dapatDiganti.map((a) => a.jatuh_tempo),
+        {
+          konfirmasiPeriodeTertutup: data.konfirmasiPeriodeTertutup,
+          alasanPeriodeTertutup: data.alasanPeriodeTertutup,
+        },
+      );
+      if (!periode.boleh)
+        return {
+          ...gagal(periode.pesan ?? 'Periode tertutup membutuhkan konfirmasi.'),
+          perluKonfirmasi: periode.perluKonfirmasi,
+        };
+
       const keTerkunciTerakhir = terkunci.reduce(
         (maks, a) => Math.max(maks, a.ke),
         0,
@@ -2075,103 +2522,13 @@ export function koreksiJadwalSisaPinjaman(
           'Sisa pokok setelah baris terkunci sudah 0; tidak ada rencana yang dapat dikoreksi.',
         );
 
-      const jadwalMentah = data.jadwal;
-      const jadwal: {
-        ke: number;
-        jatuh_tempo: string;
-        pokok: number;
-        bunga: number;
-        catatan: string;
-      }[] = [];
-      const errors: string[] = [];
-      if (!Array.isArray(jadwalMentah) || jadwalMentah.length === 0) {
-        errors.push('Jadwal koreksi wajib berisi minimal satu baris.');
-      } else {
-        const hariIni = tanggalLokal();
-        const jatuhTempoTerkunciTerakhir = terkunci.reduce(
-          (maks, a) => (a.jatuh_tempo > maks ? a.jatuh_tempo : maks),
-          '',
-        );
-        let keSebelumnya = keTerkunciTerakhir;
-        let tanggalSebelumnya = '';
-        for (let i = 0; i < jadwalMentah.length; i += 1) {
-          const it = (jadwalMentah[i] ?? {}) as JadwalKoreksiPinjamanInput;
-          const label = `Jadwal koreksi baris ${i + 1}`;
-          const ke = it.ke;
-          if (!isInt(ke) || ke <= 0) {
-            errors.push(`${label}: nomor ke harus bilangan bulat lebih dari 0.`);
-          } else if (ke <= keSebelumnya) {
-            errors.push(
-              `${label}: nomor ke harus naik dan tidak boleh ganda ` +
-                `(${ke} setelah ${keSebelumnya}).`,
-            );
-          } else {
-            keSebelumnya = ke;
-          }
-
-          const jatuhTempo = teks(it.jatuh_tempo ?? it.jatuhTempo);
-          if (!tanggalKalenderValid(jatuhTempo)) {
-            errors.push(`${label}: tanggal jatuh tempo tidak valid (YYYY-MM-DD).`);
-          } else {
-            if (i === 0) {
-              if (jatuhTempo < hariIni)
-                errors.push(
-                  `${label}: tanggal jatuh tempo ${jatuhTempo} tidak boleh sebelum hari ini (${hariIni}).`,
-                );
-              if (
-                jatuhTempoTerkunciTerakhir &&
-                jatuhTempo < jatuhTempoTerkunciTerakhir
-              )
-                errors.push(
-                  `${label}: tanggal jatuh tempo ${jatuhTempo} tidak boleh sebelum ` +
-                    `jatuh tempo terakhir baris terkunci (${jatuhTempoTerkunciTerakhir}).`,
-                );
-            }
-            if (tanggalSebelumnya && jatuhTempo < tanggalSebelumnya) {
-              errors.push(
-                `${label}: tanggal jatuh tempo tidak boleh mundur dari baris sebelumnya (${tanggalSebelumnya}).`,
-              );
-            } else {
-              tanggalSebelumnya = jatuhTempo;
-            }
-          }
-
-          if (!isInt(it.pokok) || it.pokok < 0)
-            errors.push(`${label}: pokok harus bilangan bulat ≥ 0 (satuan sen).`);
-          if (!isInt(it.bunga) || it.bunga < 0)
-            errors.push(`${label}: bunga harus bilangan bulat ≥ 0 (satuan sen).`);
-          if (
-            isInt(it.pokok) &&
-            isInt(it.bunga) &&
-            it.pokok === 0 &&
-            it.bunga === 0
-          )
-            errors.push(
-              `${label}: pokok dan bunga tidak boleh sama-sama 0; baris tanpa kewajiban bukan angsuran.`,
-            );
-
-          jadwal.push({
-            ke: Number(ke),
-            jatuh_tempo: jatuhTempo,
-            pokok: Number(it.pokok),
-            bunga: Number(it.bunga),
-            catatan: teks(it.catatan),
-          });
-        }
-
-        if (
-          jadwal.every((r) => isInt(r.pokok)) &&
-          jadwal.reduce((s, r) => s + r.pokok, 0) !== sisa
-        ) {
-          const total = jadwal.reduce((s, r) => s + r.pokok, 0);
-          errors.push(
-            `Total pokok jadwal koreksi (${formatRp(total)}) harus sama dengan ` +
-              `sisa pokok setelah baris terkunci (${formatRp(sisa)}).`,
-          );
-        }
-      }
-
-      if (errors.length > 0) return gagal(errors);
+      const hasilJadwal = bangunJadwalPenggantiKoreksi({
+        jadwalMentah: data.jadwal,
+        sisa,
+        terkunci,
+      });
+      if (hasilJadwal.errors.length > 0) return gagal(hasilJadwal.errors);
+      const jadwal = hasilJadwal.jadwal;
 
       const lama = {
         tenor_bulan: pinjaman.tenor_bulan,
@@ -2221,6 +2578,22 @@ export function koreksiJadwalSisaPinjaman(
         ref_type: 'pinjaman',
         ref_id: id,
       });
+      if (periode.terkunci && periode.boleh && periode.tahun !== null) {
+        catatAuditPeriodeTertutup(db, {
+          id,
+          aksi: 'KOREKSI-JADWAL-SISA',
+          tahun: periode.tahun,
+          tanggalAcuan: periode.tanggalAcuan ?? '',
+          tanggalMulai: pinjaman.tanggal_mulai,
+          lama,
+          baru: {
+            tenor_bulan: tenorBaru,
+            angsuran: sesudah.angsuran ?? [],
+            outstanding: sesudah.outstanding ?? 0,
+          },
+          alasan: teks(data.alasanPeriodeTertutup),
+        });
+      }
 
       return { ...kosong, boleh: true, tersimpan: true, pinjaman: sesudah };
     })();
@@ -2233,13 +2606,582 @@ export function koreksiJadwalSisaPinjaman(
   }
 }
 
-export type HapusPinjamanBerjalanInput = { id: string; alasan: string };
+// ---------------------------------------------------------------------------
+// T-PJ11 — koreksi header pinjaman BERJALAN setelah ada pembayaran
+// ---------------------------------------------------------------------------
+
+/** Ringkasan satu baris jadwal untuk modal/info koreksi header. */
+export type RingkasBarisKoreksiHeaderPinjaman = {
+  id: number;
+  ke: number;
+  jatuh_tempo: string;
+  pokok: number;
+  bunga: number;
+  sisa_pokok: number;
+  sisa_bunga: number;
+};
+
+/**
+ * Angka baca-saja untuk modal "Koreksi header" (T-PJ11). Tidak menulis apa pun.
+ * `total_pokok_terkunci` memakai pokok penuh baris terkunci (bukan sisa pokok)
+ * karena baris terkunci tidak berubah dan tetap menjadi bagian jadwal.
+ */
+export type InfoKoreksiHeaderPinjaman = {
+  id: string;
+  kreditur: string;
+  catatan: string;
+  /** T-PJ14: akun bunga saat ini; UI menawarkan pengganti tanpa 5050. */
+  akun_bunga: string;
+  pokok_awal: number;
+  sisa_pokok_awal: number;
+  outstanding: number;
+  total_pokok_dibayar_aktif: number;
+  total_pokok_jadwal: number;
+  jumlah_baris: number;
+  total_pokok_terkunci: number;
+  total_sisa_pokok_terkunci: number;
+  total_pokok_dapat_diganti: number;
+  jumlah_baris_terkunci: number;
+  jumlah_baris_dapat_diganti: number;
+  ada_pembayaran_aktif: boolean;
+  pembayaran_aktif_tanpa_angsuran: boolean;
+  terkunci: RingkasBarisKoreksiHeaderPinjaman[];
+  dapat_diganti: RingkasBarisKoreksiHeaderPinjaman[];
+  gl_2050: number;
+  outstanding_pinjaman: number;
+  selisih: number;
+  saldo_awal_2050: number;
+  perluKoreksi2050: boolean;
+};
+
+/**
+ * T-PJ11 — baca angka header, jadwal, dan 2050 sebelum operator mengoreksi.
+ * Tidak mengubah data; `null` bila pinjaman tidak ditemukan.
+ */
+export function infoKoreksiHeaderPinjaman(
+  db: Database.Database,
+  id: string,
+): InfoKoreksiHeaderPinjaman | null {
+  const pinjaman = getPinjaman(db, teks(id));
+  if (!pinjaman) return null;
+
+  const pembayaran = daftarPembayaran(db, pinjaman.id);
+  const aktif = pembayaran.filter((p) => !p.dibatalkan);
+  const idTerkunci = new Set(
+    pembayaran
+      .map((p) => p.angsuran_id)
+      .filter((n): n is number => n !== null),
+  );
+  const angsuran = pinjaman.angsuran ?? [];
+  const terkunci = angsuran.filter((a) => idTerkunci.has(a.id));
+  const dapatDiganti = angsuran.filter((a) => !idTerkunci.has(a.id));
+  const gl = rekonsiliasiGl2050(db);
+  const ringkas = (a: PinjamanAngsuran): RingkasBarisKoreksiHeaderPinjaman => ({
+    id: a.id,
+    ke: a.ke,
+    jatuh_tempo: a.jatuh_tempo,
+    pokok: a.pokok,
+    bunga: a.bunga,
+    sisa_pokok: a.sisa_pokok ?? 0,
+    sisa_bunga: a.sisa_bunga ?? 0,
+  });
+
+  return {
+    id: pinjaman.id,
+    kreditur: pinjaman.kreditur,
+    catatan: pinjaman.catatan,
+    akun_bunga: pinjaman.akun_bunga,
+    pokok_awal: pinjaman.pokok_awal,
+    sisa_pokok_awal: pinjaman.sisa_pokok_awal,
+    outstanding: pinjaman.outstanding ?? 0,
+    total_pokok_dibayar_aktif: aktif.reduce((s, p) => s + p.pokok, 0),
+    total_pokok_jadwal: angsuran.reduce((s, a) => s + a.pokok, 0),
+    jumlah_baris: angsuran.length,
+    total_pokok_terkunci: terkunci.reduce((s, a) => s + a.pokok, 0),
+    total_sisa_pokok_terkunci: terkunci.reduce(
+      (s, a) => s + (a.sisa_pokok ?? 0),
+      0,
+    ),
+    total_pokok_dapat_diganti: dapatDiganti.reduce((s, a) => s + a.pokok, 0),
+    jumlah_baris_terkunci: terkunci.length,
+    jumlah_baris_dapat_diganti: dapatDiganti.length,
+    ada_pembayaran_aktif: aktif.length > 0,
+    pembayaran_aktif_tanpa_angsuran: aktif.some((p) => p.angsuran_id === null),
+    terkunci: terkunci.map(ringkas),
+    dapat_diganti: dapatDiganti.map(ringkas),
+    gl_2050: gl.gl_2050,
+    outstanding_pinjaman: gl.outstanding_pinjaman,
+    selisih: gl.selisih,
+    saldo_awal_2050: saldoAwal2050(db),
+    perluKoreksi2050: gl.selisih !== 0,
+  };
+}
+
+export type KoreksiHeaderPinjamanBerjalanInput = {
+  id: string;
+  /** Alasan operator; minimal 5 karakter agar koreksi dapat diaudit. */
+  alasan: string;
+  /** `sisa_pokok_awal` baru (sen). `pokok_awal` dan `tanggal_mulai` tetap. */
+  sisaPokokBaru: number;
+  /** Opsional; bila diisi harus tidak kosong. */
+  kreditur?: string;
+  /** Opsional; boleh dikosongkan untuk menghapus catatan. */
+  catatan?: string;
+  /**
+   * T-PJ14: akun bunga pengganti untuk data lama (mis. 5050). Harus BEBAN
+   * aktif selain 5050. Pembayaran lama tetap memakai akun lama; tidak ada
+   * jurnal reklasifikasi otomatis.
+   */
+  akunBunga?: string;
+  /** Alias snake_case untuk pemanggil lama. */
+  akun_bunga?: string;
+  /**
+   * Baris pengganti untuk seluruh baris yang belum terkunci. Bila tidak
+   * dikirim, total pokok jadwal saat ini wajib sudah sama dengan sisa baru.
+   */
+  jadwal?: JadwalKoreksiPinjamanInput[];
+  /** T-PJ15: override bila tanggal acuan berada di tahun tertutup. */
+  konfirmasiPeriodeTertutup?: boolean;
+  alasanPeriodeTertutup?: string;
+  /**
+   * Konfirmasi eksplisit bila baris pengganti hanya bunga (pokok 0) karena
+   * `sisa_baru` hanya menutup baris terkunci. Juga dipakai UI sebagai
+   * konfirmasi ulang saat ada pembayaran aktif.
+   */
+  konfirmasiUbahHeader?: boolean;
+};
+
+/** Ringkasan hasil koreksi header + posisi 2050 setelah koreksi. */
+export type RingkasanKoreksiHeaderPinjaman = {
+  sisa_pokok_awal_lama: number;
+  sisa_pokok_awal_baru: number;
+  outstanding_lama: number;
+  outstanding_baru: number;
+  total_pokok_terkunci: number;
+  total_pokok_jadwal: number;
+  jumlah_baris: number;
+  gl_2050: number;
+  outstanding_pinjaman: number;
+  saldo_awal_2050: number;
+  /** `gl_2050 - outstanding_pinjaman`; positif = GL 2050 lebih besar. */
+  selisih: number;
+  perlu_koreksi_2050: boolean;
+};
+
+export type HasilKoreksiHeaderPinjamanBerjalan = HasilPinjaman & {
+  pinjaman?: Pinjaman;
+  ringkasan?: RingkasanKoreksiHeaderPinjaman;
+  /** True bila GL 2050 tidak sama dengan total outstanding pinjaman. */
+  perluKoreksi2050?: boolean;
+};
+
+function snapshotJadwalKoreksi(angsuran: readonly PinjamanAngsuran[]) {
+  return angsuran.map((a) => ({
+    id: a.id,
+    ke: a.ke,
+    jatuh_tempo: a.jatuh_tempo,
+    pokok: a.pokok,
+    bunga: a.bunga,
+    catatan: a.catatan,
+    status: a.status,
+    sisa_pokok: a.sisa_pokok ?? 0,
+    sisa_bunga: a.sisa_bunga ?? 0,
+  }));
+}
+
+/**
+ * T-PJ11 — koreksi `sisa_pokok_awal` (plus `kreditur`/`catatan`) pinjaman
+ * **BERJALAN** yang sudah menerima pembayaran.
+ *
+ * v1 sengaja TIDAK mengubah `pokok_awal` maupun `tanggal_mulai` (follow-up
+ * terpisah bila benar-benar diperlukan). Tidak ada jurnal, `pinjaman_bayar`,
+ * akun 2050, atau Saldo Awal yang disentuh. Karena itu, setelah header berubah,
+ * GL 2050 dapat tidak lagi sama dengan total outstanding pinjaman; hasil
+ * membawa `perluKoreksi2050` dan pesan yang mengarahkan ke Wizard Koreksi
+ * Saldo Awal, bukan mengoreksi/membuat jurnal sendiri.
+ *
+ * Invariant yang dijaga: total pokok seluruh baris jadwal setelah koreksi sama
+ * dengan `sisa_pokok_awal` baru. Baris yang sudah punya `pinjaman_bayar`
+ * (termasuk yang dibatalkan) terkunci dan tidak dihapus/diubah; baris pengganti
+ * hanya boleh berada di akhir jadwal.
+ */
+export function koreksiHeaderPinjamanBerjalan(
+  db: Database.Database,
+  input: KoreksiHeaderPinjamanBerjalanInput,
+): HasilKoreksiHeaderPinjamanBerjalan {
+  try {
+    return db.transaction((): HasilKoreksiHeaderPinjamanBerjalan => {
+      const data = (input ?? {}) as KoreksiHeaderPinjamanBerjalanInput;
+      const id = teks(data.id);
+      const alasan = teks(data.alasan);
+      if (!id) return gagal('ID pinjaman wajib diisi.');
+      if (alasan.length < 5)
+        return gagal('Alasan koreksi wajib diisi minimal 5 karakter.');
+
+      const pinjaman = getPinjaman(db, id);
+      if (!pinjaman) return gagal('Pinjaman tidak ditemukan.');
+      if (teks(pinjaman.jurnal_pencairan_id))
+        return gagal(
+          'Koreksi header hanya untuk pinjaman BERJALAN (tanpa jurnal ' +
+            'pencairan). Pinjaman dengan jurnal pencairan harus dibatalkan/' +
+            'direversal, bukan dikoreksi headernya.',
+        );
+      if (pinjaman.status === 'DIBATALKAN')
+        return gagal(
+          'Pinjaman sudah dibatalkan; header tidak dapat dikoreksi.',
+        );
+
+      // T-PJ14: ganti akun bunga data lama (mis. 5050) lewat jalur audit yang
+      // sama. Hanya master akun BEBAN aktif yang boleh; 5050 tetap dilarang
+      // karena bertabrakan dengan denda. Tidak ada jurnal reklasifikasi.
+      const akunBungaMentah = data.akunBunga ?? data.akun_bunga;
+      let akunBungaBaru = pinjaman.akun_bunga;
+      if (akunBungaMentah !== undefined) {
+        const kode = teks(akunBungaMentah);
+        if (!kode) return gagal('Akun bunga pinjaman tidak boleh kosong.');
+        if (kode === AKUN_DENDA_PINJAMAN_DEFAULT)
+          return gagal(PESAN_AKUN_BUNGA_DENDA);
+        const akun = getAkun(db, kode);
+        if (
+          !akun ||
+          !akun.aktif ||
+          akun.tipe !== 'BEBAN' ||
+          !akunBolehDiposting(kode, akun.aktif, { dikenal: true })
+        )
+          return gagal(
+            `Akun bunga pinjaman ${kode} wajib akun BEBAN yang aktif ` +
+              `(default ${AKUN_BUNGA_PINJAMAN_DEFAULT}).`,
+          );
+        akunBungaBaru = kode;
+      }
+
+      const sisaBaru = data.sisaPokokBaru;
+      if (!isInt(sisaBaru) || sisaBaru <= 0)
+        return gagal(
+          'Sisa pokok baru harus bilangan bulat lebih dari 0 (satuan sen).',
+        );
+      if (sisaBaru > pinjaman.pokok_awal)
+        return gagal(
+          `Sisa pokok baru (${formatRp(sisaBaru)}) tidak boleh melebihi pokok ` +
+            `awal pinjaman (${formatRp(pinjaman.pokok_awal)}).`,
+        );
+
+      const krediturBaru =
+        data.kreditur === undefined ? pinjaman.kreditur : teks(data.kreditur);
+      if (!krediturBaru)
+        return gagal('Nama kreditur tidak boleh kosong.');
+      if (krediturBaru.length > 200)
+        return gagal('Nama kreditur maks. 200 karakter.');
+      const catatanBaru =
+        data.catatan === undefined ? pinjaman.catatan : teks(data.catatan);
+      if (catatanBaru.length > 1000)
+        return gagal('Catatan pinjaman maks. 1000 karakter.');
+
+      const pembayaran = daftarPembayaran(db, id);
+      const aktif = pembayaran.filter((p) => !p.dibatalkan);
+      if (aktif.some((p) => p.angsuran_id === null))
+        return gagal(
+          'Ada pembayaran aktif tanpa angsuran (angsuran_id kosong). Tautkan ' +
+            'pembayaran itu ke baris jadwal atau benahi catatannya lebih dulu ' +
+            'agar alokasi header baru tidak ambigu.',
+        );
+
+      const totalPokokAktif = aktif.reduce((s, p) => s + p.pokok, 0);
+      const outstandingLama = pinjaman.outstanding ?? 0;
+      const outstandingBaru = sisaBaru - totalPokokAktif;
+      if (outstandingBaru < 0)
+        return gagal(
+          `Sisa pokok baru (${formatRp(sisaBaru)}) lebih kecil dari total pokok ` +
+            `pembayaran aktif (${formatRp(totalPokokAktif)}); outstanding baru ` +
+            'tidak boleh negatif.',
+        );
+
+      const angsuran = pinjaman.angsuran ?? [];
+      const idTerkunci = new Set(
+        pembayaran
+          .map((p) => p.angsuran_id)
+          .filter((n): n is number => n !== null),
+      );
+      const terkunci = angsuran.filter((a) => idTerkunci.has(a.id));
+      const dapatDiganti = angsuran.filter((a) => !idTerkunci.has(a.id));
+      const totalPokokTerkunci = terkunci.reduce((s, a) => s + a.pokok, 0);
+      if (sisaBaru < totalPokokTerkunci)
+        return gagal(
+          `Sisa pokok baru (${formatRp(sisaBaru)}) lebih kecil dari total pokok ` +
+            `baris terkunci (${formatRp(totalPokokTerkunci)}). Baris yang sudah ` +
+            'menerima pembayaran (termasuk batal) tidak dapat diubah; hubungi ' +
+            'akuntan pendamping bila nilainya harus turun melewati batas ini.',
+        );
+
+      const sisaPengganti = sisaBaru - totalPokokTerkunci;
+      const keTerkunciTerakhir = terkunci.reduce(
+        (maks, a) => Math.max(maks, a.ke),
+        0,
+      );
+      const penghalang = dapatDiganti.filter(
+        (a) => a.ke < keTerkunciTerakhir,
+      );
+      if (penghalang.length > 0)
+        return gagal(
+          `Baris jadwal ke-${penghalang.map((a) => a.ke).join(', ')} belum ` +
+            `menerima pembayaran tetapi berada sebelum baris terkunci terakhir ` +
+            `(ke-${keTerkunciTerakhir}). Koreksi header hanya boleh mengganti ` +
+            'baris di akhir jadwal; benahi catatan pembayaran lebih dulu.',
+        );
+
+      // Jalur ini khusus pokok. Bila outstanding pokok baru 0 tetapi bunga
+      // jadwal belum lunas, menyembunyikannya di koreksi header akan menyesatkan.
+      const totalSisaBunga = angsuran.reduce(
+        (s, a) => s + (a.sisa_bunga ?? 0),
+        0,
+      );
+      if (outstandingBaru === 0 && totalSisaBunga > 0)
+        return gagal(
+          'Outstanding pokok baru 0 tetapi masih ada bunga jadwal yang belum ' +
+            'lunas. Koreksi header hanya untuk pokok; selesaikan bunga lewat ' +
+            'pembayaran/koreksi jadwal bunga dan mintakan arahan akuntan ' +
+            'pendamping.',
+        );
+
+      const jadwalDiberikan = data.jadwal !== undefined;
+      let jadwalBaru: BarisJadwalPengganti[] = [];
+      if (jadwalDiberikan && dapatDiganti.length === 0)
+        return gagal(
+          'Seluruh baris jadwal sudah menerima pembayaran sehingga terkunci; ' +
+            'tidak ada baris yang dapat diganti. Kosongkan jadwal pengganti ' +
+            'dan koreksi header hanya bila total pokok baris terkunci sudah ' +
+            'sama dengan sisa pokok baru.',
+        );
+
+      if (jadwalDiberikan) {
+        const hasilJadwal = bangunJadwalPenggantiKoreksi({
+          jadwalMentah: data.jadwal,
+          sisa: sisaPengganti,
+          terkunci,
+        });
+        if (hasilJadwal.errors.length > 0) return gagal(hasilJadwal.errors);
+        jadwalBaru = hasilJadwal.jadwal;
+      } else {
+        const totalJadwalSaatIni = angsuran.reduce((s, a) => s + a.pokok, 0);
+        if (dapatDiganti.length === 0 && totalPokokTerkunci !== sisaBaru)
+          return gagal(
+            'Seluruh baris jadwal sudah terkunci. Koreksi header hanya boleh ' +
+              `bila total pokok baris terkunci (${formatRp(totalPokokTerkunci)}) ` +
+              `sama dengan sisa pokok baru (${formatRp(sisaBaru)}). Bila tidak, ` +
+              'hubungi akuntan pendamping untuk pembetulan lebih lanjut.',
+          );
+        if (totalJadwalSaatIni !== sisaBaru)
+          return gagal(
+            `Total pokok jadwal saat ini (${formatRp(totalJadwalSaatIni)}) ` +
+              `harus sama dengan sisa pokok baru (${formatRp(sisaBaru)}). ` +
+              'Isi jadwal pengganti agar total pokok jadwal menyesuaikan, ' +
+              'bukan hanya mengubah header.',
+          );
+      }
+
+      // Bila tidak ada pokok tersisa untuk baris pengganti, satu-satunya baris
+      // yang boleh dibuat adalah bunga (pokok 0). Operator wajib setuju eksplisit.
+      if (
+        dapatDiganti.length > 0 &&
+        sisaPengganti === 0 &&
+        data.konfirmasiUbahHeader !== true
+      )
+        return gagal(
+          'Sisa pokok baru hanya menutup baris terkunci, sehingga baris ' +
+            'pengganti hanya boleh berupa bunga (pokok 0). Centang konfirmasi ' +
+            'ubah header untuk menyatakan setuju, atau isi sisa pokok yang ' +
+            'lebih besar.',
+        );
+
+      const tanggalAcuan = jadwalDiberikan
+        ? [
+            pinjaman.tanggal_mulai,
+            ...dapatDiganti.map((a) => a.jatuh_tempo),
+          ]
+        : [pinjaman.tanggal_mulai];
+      const periode = periksaPeriodeSubledger(db, tanggalAcuan, {
+        konfirmasiPeriodeTertutup: data.konfirmasiPeriodeTertutup,
+        alasanPeriodeTertutup: data.alasanPeriodeTertutup,
+      });
+      if (!periode.boleh)
+        return {
+          ...gagal(
+            periode.pesan ?? 'Periode tertutup membutuhkan konfirmasi.',
+          ),
+          perluKonfirmasi: periode.perluKonfirmasi,
+        };
+
+      const headerLama = {
+        kreditur: pinjaman.kreditur,
+        catatan: pinjaman.catatan,
+        akun_bunga: pinjaman.akun_bunga,
+        pokok_awal: pinjaman.pokok_awal,
+        sisa_pokok_awal: pinjaman.sisa_pokok_awal,
+        tanggal_mulai: pinjaman.tanggal_mulai,
+        tenor_bulan: pinjaman.tenor_bulan,
+      };
+      const lama = {
+        header: headerLama,
+        jadwal: snapshotJadwalKoreksi(angsuran),
+        outstanding: outstandingLama,
+      };
+
+      if (jadwalDiberikan) {
+        const hapus = db.prepare(
+          'DELETE FROM pinjaman_angsuran WHERE pinjaman_id = ? AND id = ?',
+        );
+        for (const a of dapatDiganti) hapus.run(id, a.id);
+
+        const ins = db.prepare(
+          `INSERT INTO pinjaman_angsuran
+             (pinjaman_id, ke, jatuh_tempo, pokok, bunga, catatan)
+           VALUES (?, ?, ?, ?, ?, ?)`,
+        );
+        for (const r of jadwalBaru)
+          ins.run(id, r.ke, r.jatuh_tempo, r.pokok, r.bunga, r.catatan);
+      }
+
+      const tenorBaru = jadwalDiberikan
+        ? terkunci.length + jadwalBaru.length
+        : angsuran.length;
+      db.prepare(
+        `UPDATE pinjaman
+            SET sisa_pokok_awal = ?, kreditur = ?, catatan = ?, tenor_bulan = ?,
+                akun_bunga = ?
+          WHERE id = ?`,
+      ).run(sisaBaru, krediturBaru, catatanBaru, tenorBaru, akunBungaBaru, id);
+
+      const sesudah = getPinjaman(db, id);
+      if (!sesudah)
+        throw new Error('Pinjaman hilang setelah koreksi header.');
+
+      const gl = rekonsiliasiGl2050(db);
+      const saldoAwal = saldoAwal2050(db);
+      const perluKoreksi2050 = gl.selisih !== 0;
+      const ringkasan: RingkasanKoreksiHeaderPinjaman = {
+        sisa_pokok_awal_lama: pinjaman.sisa_pokok_awal,
+        sisa_pokok_awal_baru: sesudah.sisa_pokok_awal,
+        outstanding_lama: outstandingLama,
+        outstanding_baru: sesudah.outstanding ?? 0,
+        total_pokok_terkunci: totalPokokTerkunci,
+        total_pokok_jadwal: (sesudah.angsuran ?? []).reduce(
+          (s, a) => s + a.pokok,
+          0,
+        ),
+        jumlah_baris: (sesudah.angsuran ?? []).length,
+        gl_2050: gl.gl_2050,
+        outstanding_pinjaman: gl.outstanding_pinjaman,
+        saldo_awal_2050: saldoAwal,
+        selisih: gl.selisih,
+        perlu_koreksi_2050: perluKoreksi2050,
+      };
+      const headerBaru = {
+        kreditur: sesudah.kreditur,
+        catatan: sesudah.catatan,
+        akun_bunga: sesudah.akun_bunga,
+        pokok_awal: sesudah.pokok_awal,
+        sisa_pokok_awal: sesudah.sisa_pokok_awal,
+        tanggal_mulai: sesudah.tanggal_mulai,
+        tenor_bulan: sesudah.tenor_bulan,
+      };
+      const snapshotBaru = {
+        header: headerBaru,
+        jadwal: snapshotJadwalKoreksi(sesudah.angsuran ?? []),
+        outstanding: sesudah.outstanding ?? 0,
+        gl_2050: gl.gl_2050,
+        outstanding_pinjaman: gl.outstanding_pinjaman,
+        saldo_awal_2050: saldoAwal,
+        selisih: gl.selisih,
+        perlu_koreksi_2050: perluKoreksi2050,
+      };
+
+      catatAudit(db, {
+        aksi: `PINJAMAN-KOREKSI-HEADER ${id}`,
+        alasan,
+        lama: {
+          ...lama,
+          gl_2050: gl.gl_2050,
+          saldo_awal_2050: saldoAwal,
+        },
+        baru: snapshotBaru,
+        ref_type: 'pinjaman',
+        ref_id: id,
+      });
+      if (periode.terkunci && periode.boleh && periode.tahun !== null) {
+        catatAuditPeriodeTertutup(db, {
+          id,
+          aksi: 'KOREKSI-HEADER',
+          tahun: periode.tahun,
+          tanggalAcuan: periode.tanggalAcuan ?? pinjaman.tanggal_mulai,
+          tanggalMulai: pinjaman.tanggal_mulai,
+          lama,
+          baru: snapshotBaru,
+          alasan: teks(data.alasanPeriodeTertutup),
+        });
+      }
+
+      const peringatan: string[] = [];
+      if (akunBungaBaru !== pinjaman.akun_bunga)
+        peringatan.push(
+          `Akun bunga pinjaman diganti dari ${pinjaman.akun_bunga} menjadi ` +
+            `${akunBungaBaru}. Pembayaran lama tetap memakai akun lama; ` +
+            'reklasifikasi jurnal lama, bila diperlukan, harus dilakukan manual ' +
+            'lewat pintu resmi. Aplikasi tidak membuat jurnal reklasifikasi.',
+        );
+      if (perluKoreksi2050)
+        peringatan.push(
+          `GL 2050 (${formatRp(gl.gl_2050)}) tidak sama dengan total ` +
+            `outstanding pinjaman (${formatRp(gl.outstanding_pinjaman)}); ` +
+            `selisih ${formatRp(gl.selisih)}. Koreksi header tidak mengubah ` +
+            'jurnal/GL 2050. Selesaikan lewat Wizard Koreksi Saldo Awal ' +
+            '(koreksiSaldoAwal) dengan guard rekonsiliasi.',
+        );
+
+      return {
+        ...kosong,
+        boleh: true,
+        tersimpan: true,
+        pinjaman: sesudah,
+        ringkasan,
+        perluKoreksi2050,
+        peringatan,
+      };
+    })();
+  } catch (e) {
+    return gagal(
+      `Koreksi header pinjaman gagal disimpan: ${
+        e instanceof Error ? e.message : String(e)
+      }`,
+    );
+  }
+}
+
+export type HapusPinjamanBerjalanInput = {
+  id: string;
+  alasan: string;
+  /**
+   * T-PJ09: konfirmasi sadar bahwa Saldo Awal 2050 TIDAK ikut dihapus.
+   * Wajib bila `sisa_pokok_awal > 0` dan Saldo Awal 2050 masih > 0.
+   */
+  konfirmasiSaldoAwal?: boolean;
+  /** T-PJ15: override bila `tanggal_mulai` pinjaman di tahun tertutup. */
+  konfirmasiPeriodeTertutup?: boolean;
+  alasanPeriodeTertutup?: string;
+};
 
 /** Snapshot lengkap sebelum hard delete; disimpan di audit `PINJAMAN-HAPUS`. */
 export type SnapshotHapusPinjamanBerjalan = {
   pinjaman: Pinjaman;
   angsuran: PinjamanAngsuran[];
   pembayaran: PinjamanBayar[];
+  /** T-PJ09: operator sudah mengonfirmasi konsekuensi Saldo Awal 2050. */
+  konfirmasiSaldoAwal: boolean;
+  /** T-PJ09: kredit neto 2050 grup SALDO_AWAL saat penghapusan. */
+  saldoAwal2050SaatHapus: number;
+  /** T-PJ09: sisa pokok awal pinjaman yang dihapus (sen). */
+  sisaPokokAwal: number;
+  /** T-PJ09: kredit neto 2050 seluruh Buku Besar saat penghapusan. */
+  gl2050SaatHapus: number;
 };
 
 export type HasilHapusPinjamanBerjalan = HasilPinjaman & {
@@ -2259,6 +3201,12 @@ export type HasilHapusPinjamanBerjalan = HasilPinjaman & {
  * Sebelum menghapus, snapshot pinjaman + seluruh angsuran + pembayaran
  * ditulis ke audit `PINJAMAN-HAPUS` dalam transaksi yang sama sehingga
  * penghapusan tetap dapat ditelusuri dan dibatalkan secara manual bila perlu.
+ *
+ * T-PJ09: Saldo Awal 2050 dan GL TIDAK berubah oleh hard delete. Karena itu
+ * pinjaman BERJALAN dengan `sisa_pokok_awal > 0` yang masih tercermin di
+ * Saldo Awal 2050 wajib dikonfirmasi eksplisit; snapshot audit menyimpan
+ * nilai 2050 saat hapus agar temuan integritas dapat menjelaskan kelebihan
+ * saldo setelah pinjaman hilang.
  */
 export function hapusPinjamanBerjalan(
   db: Database.Database,
@@ -2309,10 +3257,47 @@ export function hapusPinjamanBerjalan(
             'Gunakan pembatalan/reversal jurnal, bukan hapus pinjaman.',
         );
 
+      // T-PJ15: hard delete tidak membuat jurnal, jadi kunci periode tidak
+      // melihatnya. Default-tolak bila tanggal_mulai di tahun tertutup;
+      // override eksplisit + alasan tetap menghormati guard Saldo Awal T-PJ09.
+      const periode = periksaPeriodeSubledger(db, pinjaman.tanggal_mulai, {
+        konfirmasiPeriodeTertutup: input?.konfirmasiPeriodeTertutup,
+        alasanPeriodeTertutup: input?.alasanPeriodeTertutup,
+      });
+      if (!periode.boleh)
+        return {
+          ...gagal(periode.pesan ?? 'Periode tertutup membutuhkan konfirmasi.'),
+          perluKonfirmasi: periode.perluKonfirmasi,
+        };
+
+      // T-PJ09: hard delete tidak mengoreksi Saldo Awal 2050. Bila pinjaman
+      // berjalan masih tercermin di saldo pembukaan, minta konfirmasi sadar
+      // agar operator tidak merasa kewajiban ikut hilang dari Neraca.
+      const saldoAwal = saldoAwal2050(db);
+      const sisaPokokAwal = Number(pinjaman.sisa_pokok_awal ?? 0) || 0;
+      const konfirmasiSaldoAwal = input?.konfirmasiSaldoAwal === true;
+      if (
+        sisaPokokAwal > 0 &&
+        saldoAwal > 0 &&
+        !konfirmasiSaldoAwal
+      )
+        return gagal(
+          'Saldo Awal 2050 tidak ikut berubah saat pinjaman dihapus. ' +
+            `Pinjaman ini masih tercermin di Saldo Awal 2050 ` +
+            `(${formatRp(saldoAwal)}) dan GL 2050. Centang konfirmasi ` +
+            'Saldo Awal untuk melanjutkan, atau koreksi lewat Wizard ' +
+            'Saldo Awal bila pinjaman ini tidak pernah ada.',
+        );
+
+      const gl2050SaatHapus = rekonsiliasiGl2050(db).gl_2050;
       const snapshot: SnapshotHapusPinjamanBerjalan = {
         pinjaman,
         angsuran: pinjaman.angsuran ?? [],
         pembayaran,
+        konfirmasiSaldoAwal,
+        saldoAwal2050SaatHapus: saldoAwal,
+        sisaPokokAwal,
+        gl2050SaatHapus,
       };
 
       const hapus = db.prepare('DELETE FROM pinjaman WHERE id = ?').run(id);
@@ -2327,6 +3312,18 @@ export function hapusPinjamanBerjalan(
         ref_type: 'pinjaman',
         ref_id: id,
       });
+      if (periode.terkunci && periode.boleh && periode.tahun !== null) {
+        catatAuditPeriodeTertutup(db, {
+          id,
+          aksi: 'HAPUS-BERJALAN',
+          tahun: periode.tahun,
+          tanggalAcuan: periode.tanggalAcuan ?? pinjaman.tanggal_mulai,
+          tanggalMulai: pinjaman.tanggal_mulai,
+          lama: snapshot,
+          baru: { dihapus: true },
+          alasan: teks(input?.alasanPeriodeTertutup),
+        });
+      }
 
       return { ...kosong, boleh: true, tersimpan: true, snapshot };
     })();

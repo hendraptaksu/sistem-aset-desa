@@ -648,6 +648,21 @@ Modul pinjaman LPD memisahkan **rencana** dari **realisasi**:
 sudah ada sebagai kredit 2050 di Saldo Awal; modul tidak membuat jurnal
 pencairan baru.
 
+**Model saldo periode Kartu Utang (T-PJ13).** Laporan tidak menyimpan saldo
+bulanan; saldo diturunkan dari `tanggal_mulai` + jurnal. Ada dua sumber:
+
+- **PENCAIRAN** (`jurnal_pencairan_id` terisi): `sisa_pokok_awal` adalah arus
+  kas pencairan. Bulan `tanggal_mulai` menampilkan komponen `pencairan` sebesar
+  `sisa_pokok_awal`; sebelum tanggal itu saldo 0.
+- **BERJALAN** (`jurnal_pencairan_id = NULL`): `sisa_pokok_awal` adalah
+  snapshot Saldo Awal 2050, bukan arus kas. Bulan `tanggal_mulai` menampilkan
+  komponen `saldo_awal_tercatat` dengan catatan “bukan arus kas”; sebelum
+  tanggal itu saldo 0.
+
+Identitas rantai: `saldo_akhir = saldo_awal + pencairan + saldo_awal_tercatat −
+pokok`. Total pembayaran, outstanding, dan jurnal/GL tidak berubah karena
+pembedaan sumber ini.
+
 ### Angka turunan (dihitung saat membaca)
 
 | Angka | Rumus |
@@ -670,11 +685,21 @@ Tidak ada kolom `sisa_pokok`, `saldo_berjalan`, atau nominal pembayaran di
 | Bayar angsuran | D 2050 (pokok) + D akun bunga (bunga) + D beban denda bila ada / K kas/bank |
 | Pinjaman sudah berjalan | tidak ada jurnal pencairan; sisa pokok di Saldo Awal 2050 |
 
-Pembayaran wajib memakai jurnal yang sudah ada, seimbang, memuat debit 2050,
-dan kredit kas/bank. Satu jurnal hanya boleh ditautkan sekali; satu angsuran
-boleh memiliki beberapa pembayaran. Cicilan ≤ sisa tidak membutuhkan konfirmasi
-selisih. Pokok melebihi sisa ditolak; bunga di atas sisa perlu alasan dan
-konfirmasi.
+Pembayaran **pokok** wajib memakai jurnal yang sudah ada, seimbang, memuat
+debit 2050, dan kredit kas/bank. Pembayaran **bunga/denda saja** (pokok 0)
+**boleh** tanpa debit 2050: service pinjaman menandai jurnal HUTANG itu dengan
+`konteks: PINJAMAN_BAYAR`, sehingga aturan “jurnal HUTANG wajib memakai 2050
+atau 2060” tidak berlaku. Penanda `konteks` hanya tersedia di service pinjaman
+dan tidak dapat dikirim lewat form jurnal manual; jurnal HUTANG manual tetap
+wajib memuat 2050/2060. Jenis jurnal yang boleh ditautkan hanya **HUTANG**,
+**BAYAR**, atau **UMUM** (jurnal manual legacy/test); SALDO_AWAL, PANJAR,
+TRANSFER, PIUTANG, TERIMA, dan REVERSAL ditolak. Jurnal dengan bunga/denda
+negatif atau kredit ke akun bunga pinjaman/BEBAN juga ditolak karena pembayaran
+pinjaman tidak boleh mengkredit beban. Guard ini hanya untuk tautan baru; data
+lama yang sudah tertaut tetap dibaca apa adanya. Satu jurnal hanya boleh
+ditautkan sekali; satu angsuran boleh memiliki beberapa pembayaran. Cicilan ≤
+sisa tidak membutuhkan konfirmasi selisih. Pokok melebihi sisa ditolak; bunga
+di atas sisa perlu alasan dan konfirmasi.
 
 Pembatalan catatan pembayaran/pencairan dilakukan melalui modul Pinjaman LPD,
 dengan alasan dan reversal pada tanggal asli. Histori tidak dihapus. Pencairan
@@ -694,7 +719,14 @@ serta mutasi membaca jurnal asli dan pembaliknya agar cocok dengan GL.
 - Pokok/bunga jadwal bilangan bulat ≥ 0.
 - Minimal satu baris jadwal dan total pokok jadwal = sisa pokok awal.
 - Tenor (bila diisi) bilangan bulat > 0.
-- Jurnal pencairan (bila diisi) ada dan seimbang.
+- Tanggal mulai tidak boleh di masa depan (jalur pustaka menerima opsi
+  `sekarang` untuk test deterministik).
+- Jurnal pencairan (bila diisi) ada, seimbang, dan hanya boleh **D akun kas
+  pinjaman / K 2050** sebesar `pokok_awal`: debit neto kas = `pokok_awal`,
+  kredit neto 2050 = `pokok_awal`, tidak ada akun lain, debit kas hanya pada
+  `akun_kas` pinjaman, dan tanggal jurnal = `tanggal_mulai`. Jalur UI
+  `simpanPinjamanLpd` memakai builder jurnal internal yang selalu memenuhi
+  bentuk ini.
 
 ### Rekonsiliasi 2050 vs jadwal (DB-16f)
 

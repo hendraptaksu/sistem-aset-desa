@@ -113,6 +113,9 @@ export type OpsiPostingApi = {
   alasanPeringatan?: string;
   /** AKT-07: backend wajib menolak alasan <5 karakter. */
   wajibAlasanPeringatan?: boolean;
+  /** T-PJ15: override subledger pinjaman BERJALAN di tahun tertutup. */
+  konfirmasiPeriodeTertutup?: boolean;
+  alasanPeriodeTertutup?: string;
   /** AKT-02: semua pintu input UI mengirim true. */
   wajibSaldoAwal?: boolean;
   /** Operator memilih "mulai tanpa saldo awal" pada sesi ini. */
@@ -198,6 +201,9 @@ export type OpsiBatalPinjamanApi = {
 export type KoreksiJadwalSisaPinjamanApi = {
   id: string;
   alasan: string;
+  /** T-PJ15: override bila baris yang diganti berada di tahun tertutup. */
+  konfirmasiPeriodeTertutup?: boolean;
+  alasanPeriodeTertutup?: string;
   jadwal: {
     ke: number;
     jatuh_tempo: string;
@@ -220,6 +226,89 @@ export type FilterMutasiPinjamanApi = {
 /** Pilihan rekonsiliasi pinjaman (DB-16f); kosong = seluruh pinjaman. */
 export type FilterRekonsiliasiPinjamanApi = {
   pinjamanId?: string;
+};
+
+/** T-PJ09: angka baca-saja untuk modal konfirmasi hapus pinjaman berjalan. */
+export type InfoHapusBerjalanApi = {
+  sisa_pokok_awal: number;
+  saldo_awal_2050: number;
+  gl_2050: number;
+};
+
+/** T-PJ11: ringkasan satu baris jadwal di modal koreksi header. */
+export type RingkasBarisKoreksiHeaderApi = {
+  id: number;
+  ke: number;
+  jatuh_tempo: string;
+  pokok: number;
+  bunga: number;
+  sisa_pokok: number;
+  sisa_bunga: number;
+};
+
+/** T-PJ11: angka baca-saja untuk modal koreksi header pinjaman BERJALAN. */
+export type InfoKoreksiHeaderPinjamanApi = {
+  id: string;
+  kreditur: string;
+  catatan: string;
+  /** T-PJ14: akun bunga saat ini; pilihan pengganti tidak menawarkan 5050. */
+  akun_bunga: string;
+  pokok_awal: number;
+  sisa_pokok_awal: number;
+  outstanding: number;
+  total_pokok_dibayar_aktif: number;
+  total_pokok_jadwal: number;
+  jumlah_baris: number;
+  total_pokok_terkunci: number;
+  total_sisa_pokok_terkunci: number;
+  total_pokok_dapat_diganti: number;
+  jumlah_baris_terkunci: number;
+  jumlah_baris_dapat_diganti: number;
+  ada_pembayaran_aktif: boolean;
+  pembayaran_aktif_tanpa_angsuran: boolean;
+  terkunci: RingkasBarisKoreksiHeaderApi[];
+  dapat_diganti: RingkasBarisKoreksiHeaderApi[];
+  gl_2050: number;
+  outstanding_pinjaman: number;
+  selisih: number;
+  saldo_awal_2050: number;
+  perluKoreksi2050: boolean;
+};
+
+/** T-PJ11: input koreksi header pinjaman BERJALAN. */
+export type KoreksiHeaderPinjamanApi = {
+  id: string;
+  alasan: string;
+  sisaPokokBaru: number;
+  kreditur?: string;
+  catatan?: string;
+  /** T-PJ14: akun bunga pengganti untuk data lama; 5050 ditolak. */
+  akunBunga?: string;
+  jadwal?: {
+    ke: number;
+    jatuh_tempo: string;
+    pokok: number;
+    bunga: number;
+    catatan?: string;
+  }[];
+  konfirmasiPeriodeTertutup?: boolean;
+  alasanPeriodeTertutup?: string;
+  konfirmasiUbahHeader?: boolean;
+};
+
+export type RingkasanKoreksiHeaderPinjamanApi = {
+  sisa_pokok_awal_lama: number;
+  sisa_pokok_awal_baru: number;
+  outstanding_lama: number;
+  outstanding_baru: number;
+  total_pokok_terkunci: number;
+  total_pokok_jadwal: number;
+  jumlah_baris: number;
+  gl_2050: number;
+  outstanding_pinjaman: number;
+  saldo_awal_2050: number;
+  selisih: number;
+  perlu_koreksi_2050: boolean;
 };
 
 /** Status Wizard Saldo Awal (P1-6). */
@@ -639,25 +728,57 @@ export const api = {
       pinjaman: Pinjaman;
       jurnal: Jurnal;
     }>('pinjaman:batal', { id, alasan }, opsi),
+  /** T-PJ09: baca angka Saldo Awal/GL 2050 sebelum mengonfirmasi hapus. */
+  pinjamanInfoHapus: (id: string) =>
+    call<InfoHapusBerjalanApi>('pinjaman:info-hapus', { id }),
   /**
-   * T-PJ01: hapus permanen pinjaman mode BERJALAN yang belum tersentuh
-   * (tanpa pembayaran/jurnal). Snapshot lengkap disimpan di audit.
+   * T-PJ01/T-PJ09: hapus permanen pinjaman mode BERJALAN yang belum tersentuh
+   * (tanpa pembayaran/jurnal). Snapshot lengkap + konfirmasi Saldo Awal
+   * disimpan di audit. Saldo Awal/GL 2050 tidak berubah.
    */
-  pinjamanHapusBerjalan: (id: string, alasan: string) =>
+  pinjamanHapusBerjalan: (
+    id: string,
+    alasan: string,
+    opsi: {
+      konfirmasiSaldoAwal?: boolean;
+      /** T-PJ15: override bila tanggal_mulai pinjaman di tahun tertutup. */
+      konfirmasiPeriodeTertutup?: boolean;
+      alasanPeriodeTertutup?: string;
+    } = {},
+  ) =>
     call<{
       pinjaman_id: string;
       snapshot: {
         pinjaman: Pinjaman;
         angsuran: PinjamanAngsuran[];
         pembayaran: PinjamanBayar[];
+        konfirmasiSaldoAwal: boolean;
+        saldoAwal2050SaatHapus: number;
+        sisaPokokAwal: number;
+        gl2050SaatHapus: number;
       };
-    }>('pinjaman:hapus', { id, alasan }),
+    }>('pinjaman:hapus', { id, alasan, ...opsi }),
   /**
    * T-PJ08: ganti rencana baris jadwal sisa yang belum pernah dibayar.
    * Hanya rencana yang berubah; jurnal dan outstanding tidak disentuh.
    */
   pinjamanKoreksiJadwal: (input: KoreksiJadwalSisaPinjamanApi) =>
     call<{ pinjaman: Pinjaman }>('pinjaman:koreksi-jadwal', input),
+  /** T-PJ11: baca header, jadwal terkunci, dan posisi 2050 sebelum koreksi. */
+  pinjamanInfoKoreksiHeader: (id: string) =>
+    call<InfoKoreksiHeaderPinjamanApi>('pinjaman:info-koreksi-header', { id }),
+  /**
+   * T-PJ11: koreksi `sisa_pokok_awal`/kreditur/catatan pinjaman BERJALAN
+   * setelah ada pembayaran. Tidak membuat jurnal; bila 2050 tidak lagi cocok,
+   * hasil membawa `perluKoreksi2050` dan pesan untuk Wizard Koreksi Saldo Awal.
+   */
+  pinjamanKoreksiHeader: (input: KoreksiHeaderPinjamanApi) =>
+    call<{
+      pinjaman: Pinjaman;
+      ringkasan?: RingkasanKoreksiHeaderPinjamanApi;
+      perluKoreksi2050: boolean;
+      peringatan?: string[];
+    }>('pinjaman:koreksi-header', input),
   /** DB-16e: kartu utang / mutasi bulanan dari jurnal pembayaran tertaut. */
   pinjamanMutasi: (f: FilterMutasiPinjamanApi) =>
     call<MutasiPinjamanHasil>('pinjaman:mutasi', f),

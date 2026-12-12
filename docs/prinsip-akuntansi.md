@@ -240,6 +240,16 @@ Modul pinjaman LPD memisahkan **jadwal** dari **jurnal**:
 - Pembayaran harus memakai jurnal seimbang dengan **D 2050 (pokok)**,
   **D akun bunga** (default `5063 BEBAN BUNGA PINJAMAN`), **D beban denda**
   bila ada, dan **K kas/bank**. Nominal tersebut dibaca dari baris jurnal.
+- **5050 BIAYA LAIN-LAIN adalah akun denda, bukan akun bunga.** Pinjaman baru
+  wajib memakai `5063` (atau BEBAN aktif lain) sebagai `akun_bunga`; server dan
+  form menolak 5050. Bila 5050 dipakai sebagai akun bunga, denda dapat dibaca
+  sebagai bunga karena klasifikasi memprioritaskan akun bunga.
+- Data lama yang sudah memakai 5050 tetap dipertahankan apa adanya agar jurnal
+  lama tidak berubah. Audit integritas menampilkan temuan non-blok
+  `PINJAMAN_AKUN_BUNGA_DENDA`. Operator dapat mengganti `akun_bunga` lewat
+  **Koreksi header pinjaman**; tindakan ini hanya mengubah subledger + audit,
+  **tidak** membuat jurnal reklasifikasi. Pembayaran lama tetap memakai akun
+  lama sehingga reklasifikasi manual (lewat pintu resmi) mungkin diperlukan.
 - Satu angsuran dapat menerima beberapa pembayaran. Status
   `BELUM`/`SEBAGIAN`/`LUNAS` dihitung dari pokok dan bunga aktif; satu jurnal
   tetap hanya dimiliki satu pembayaran. Pembatalan melalui modul pinjaman
@@ -249,6 +259,19 @@ Modul pinjaman LPD memisahkan **jadwal** dari **jurnal**:
 - `jurnal_pencairan_id = NULL` berarti pinjaman sudah berjalan: sisa pokok
   harus sudah ada di Saldo Awal 2050 dan modul **tidak** membuat jurnal
   pencairan baru.
+- **Batas API pustaka vs jalur UI (T-PJ16).** Service di `src/db/pinjaman.ts`
+  (`buatPinjaman`, `simpanPinjamanLpd`, `tautkanPembayaran`) bisa dipanggil
+  langsung tanpa form. Jalur UI normal tidak berubah; yang ditegakkan service:
+  - jurnal pencairan wajib **D akun kas pinjaman / K 2050** sebesar `pokok_awal`,
+    bertanggal `tanggal_mulai`, tanpa akun lain; `D 4008 / K 2050` ditolak;
+  - `tanggal_mulai` tidak boleh di masa depan; pemanggil test dapat mengirim
+    opsi `sekarang`;
+  - tautan pembayaran hanya menerima jurnal **HUTANG/BAYAR/UMUM**, dengan
+    bunga/denda tidak negatif dan tanpa kredit ke akun bunga/BEBAN;
+  - guard berlaku untuk tautan baru. Data lama yang sudah tertaut tidak
+    diblokir dan tetap dibaca apa adanya; temuan audit yang menandainya adalah
+    kontrol non-blok, bukan izin mengedit jurnal lama.
+  Perbaikan data tetap lewat modul pinjaman/jurnal balik, bukan SQL langsung.
 - **Pelunasan tanpa `angsuran_id` (T-B09): skema mengizinkan
   `pinjaman_bayar.angsuran_id` NULL dan `tautkanPembayaran` mendukungnya,
   tetapi UI/IPC sengaja tidak mengekspos alur pelunasan.** Bila data seperti itu
@@ -266,10 +289,62 @@ Modul pinjaman LPD memisahkan **jadwal** dari **jurnal**:
   ulang = `outstanding − Σ sisa_pokok baris terkunci`, dan
   `pinjaman.tenor_bulan` disamakan dengan jumlah seluruh baris. Jurnal,
   `pinjaman_bayar`, akun 2050, Saldo Awal, `pokok_awal`, dan `sisa_pokok_awal`
-  **tidak disentuh** sehingga outstanding dan seluruh laporan periode lampau
-  tidak berubah. Total pokok seluruh baris setelah koreksi tetap sama dengan
-  `sisa_pokok_awal`. Setiap koreksi menulis audit `PINJAMAN-JADWAL-KOREKSI`
-  berisi alasan dan snapshot jadwal sebelum/sesudah dalam transaksi yang sama.
+  **tidak disentuh** sehingga jurnal, outstanding, Neraca, dan nominal Kartu
+  Utang (pokok/bunga/denda/kas keluar) tidak berubah. Yang **dapat berubah**
+  adalah laporan **jadwal vs realisasi** untuk periode lampau: baris rencana
+  yang diganti tidak lagi tampil di sana karena laporan membaca
+  `pinjaman_angsuran` saat dibuka. Total pokok seluruh baris setelah koreksi
+  tetap sama dengan `sisa_pokok_awal`. Setiap koreksi menulis audit
+  `PINJAMAN-JADWAL-KOREKSI` berisi alasan dan snapshot jadwal sebelum/sesudah
+  dalam transaksi yang sama.
+
+- **Koreksi header pinjaman BERJALAN (T-PJ11) tidak mengubah jurnal.**
+  `sisa_pokok_awal`, `kreditur`, dan `catatan` boleh dikoreksi setelah ada
+  pembayaran, tetapi `pokok_awal` dan `tanggal_mulai` tidak diubah di v1.
+  Baris yang sudah punya `pinjaman_bayar` (termasuk batal) tetap dan tidak
+  boleh dihapus; baris pengganti hanya berada di akhir jadwal. Total pokok
+  seluruh baris jadwal setelah koreksi wajib sama dengan `sisa_pokok_awal`
+  baru. Jurnal, `pinjaman_bayar`, akun 2050, dan Saldo Awal **tidak disentuh**,
+  sehingga GL 2050 dapat menjadi tidak sama dengan total outstanding pinjaman;
+  hasil koreksi menandai `perlu_koreksi_2050` dan operator wajib memakai jalur
+  resmi **Wizard Koreksi Saldo Awal** (`koreksiSaldoAwal`) dengan guard
+  rekonsiliasi. Aplikasi tidak boleh membuat jurnal koreksi “karangan” atau
+  mengubah ekuitas. Bila outstanding pokok 0 tetapi bunga jadwal belum lunas,
+  jalur ini ditolak. Audit `PINJAMAN-KOREKSI-HEADER` menyimpan snapshot header
+  dan jadwal sebelum/sesudah, outstanding lama/baru, GL/Saldo Awal 2050,
+  selisih, dan status perlu koreksi 2050.
+
+- **Batas hard delete pinjaman BERJALAN (T-PJ01/T-PJ09).** Hapus permanen
+  hanya untuk pinjaman mode BERJALAN yang belum punya pembayaran (termasuk
+  yang dibatalkan) maupun jurnal. Aksi ini menghapus baris `pinjaman` +
+  `pinjaman_angsuran` dan **tidak** membuat jurnal, **tidak** mengurangi
+  Saldo Awal/GL 2050, serta **tidak** mengubah `pinjaman_bayar`. Karena
+  kewajiban di Neraca tetap ada, operator wajib mengonfirmasi konsekuensi
+  Saldo Awal 2050 bila `sisa_pokok_awal > 0` dan saldo pembukaan masih berisi.
+  Audit `PINJAMAN-HAPUS` menyimpan snapshot pinjaman/angsuran/pembayaran,
+  `konfirmasiSaldoAwal`, `saldoAwal2050SaatHapus`, `sisaPokokAwal`, dan
+  `gl2050SaatHapus`. Bila pinjaman tidak pernah ada, koreksi 2050 lewat
+  Wizard Koreksi Saldo Awal; bila diganti, catat pinjaman pengganti. Selama
+  kelebihan 2050 belum dijelaskan, audit integritas menampilkan
+  `PINJAMAN_HAPUS_SALDO_AWAL_BELUM_DIKOREKSI` sebagai kontrol non-blok —
+  kelebihan itu bisa juga berasal dari utang non-LPD, jadi peringatan periksa
+  bukan vonis.
+
+- **Batas kunci periode untuk subledger pinjaman (T-PJ15).** Kunci periode
+  mengunci **jurnal** secara keras, bukan seluruh isi database. Tiga aksi
+  subledger pinjaman yang tidak membuat jurnal — mencatat pinjaman BERJALAN,
+  koreksi jadwal sisa, koreksi header, dan hapus pinjaman BERJALAN —
+  **default-tolak** bila
+  tanggal acuannya berada di tahun tertutup. Operator hanya dapat melanjutkan
+  lewat konfirmasi eksplisit **koreksi periode tertutup** + alasan minimal 5
+  karakter, dan setiap override menulis audit `PINJAMAN-PERIODE-TERTUTUP`
+  dalam transaksi yang sama. Guard ini **tidak** mengubah jurnal, GL, atau
+  Saldo Awal 2050. Yang dijamin adalah **tidak ada perubahan senyap**, bukan
+  laporan periode tertutup yang immutable: Kartu Utang, daftar outstanding per
+  periode, dan atribusi 2050 dapat berubah dan harus dibaca bersama audit.
+  Jangan memalsukan `tanggal_mulai` untuk lolos guard; tanggal palsu merusak
+  jadwal dan membuat audit menyesatkan. Hash subledger per tahun (yang akan
+  memungkinkan perbandingan beku) sengaja ditunda ke skema v2/tiket terpisah.
 
 Rekonsiliasi 2050 vs jadwal bersifat baca-saja: membandingkan outstanding GL
 dari jurnal tertaut dengan sisa jadwal, tanpa koreksi otomatis dan tanpa
@@ -426,6 +501,12 @@ SHA-256 dari seluruh kepala + baris jurnal bertanggal tahun itu.
   `TUTUP-ULANG` yang sudah dikonfirmasi. Temuan integritas lain tetap
   memblokir kunci periode. Snapshot tidak pernah diubah otomatis; perbedaan bisa
   berasal dari koreksi setelah tutup atau data rusak.
+- **Cakupan snapshot hanya jurnal.** Hash dihitung dari `jurnal` +
+  `jurnal_baris`, bukan subledger pinjaman. Karena itu kunci periode tidak
+  menjadikan laporan pinjaman periode tertutup immutable; perubahan subledger
+  dijaga lewat guard default-tolak + audit `PINJAMAN-PERIODE-TERTUTUP`
+  (T-PJ15). Jangan mengklaim laporan lama dapat direproduksi persis dari
+  snapshot.
 
 ## 12. Audit: aktor, hash chain, dan threat model (T3.5)
 

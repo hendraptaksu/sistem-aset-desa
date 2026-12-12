@@ -17,6 +17,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { openDb } from '../src/db/database.js';
 import { AKUN_MODAL } from '../src/db/coa.js';
 import {
+  batalkanPembayaranPinjaman,
   bayarAngsuranPinjaman,
   getPinjaman,
   laporanMutasiPinjaman,
@@ -27,6 +28,7 @@ import { listAkun } from '../src/db/repository.js';
 import { postingJurnal } from '../src/db/posting.js';
 import { saldoAkun } from '../src/core/reports.js';
 import { periodeMutasiPinjaman } from '../src/core/pinjamanMutasi.js';
+import { pinjamanMutasiToHtml } from '../src/features/export/workbooks.js';
 import { validasiBentukPinjamanMutasi } from '../src/main/validation.js';
 import type { JurnalBarisInput } from '../src/core/types.js';
 import { bacaPinjamanUi } from './helpers/pinjamanUi.js';
@@ -151,6 +153,71 @@ function siapkanFixture(): Fixture {
   return { db, pinjamanId, total };
 }
 
+/**
+ * Pinjaman BERJALAN: sisa pokok Rp 5 juta sudah ada di Saldo Awal 2050 dan
+ * tidak punya jurnal pencairan. Pembayaran Feb Rp 2 juta.
+ */
+function siapkanFixtureBerjalan(): {
+  db: Database.Database;
+  pinjamanId: string;
+  sisa: number;
+} {
+  const db = openDb(':memory:');
+  dbTerbuka.push(db);
+  const awal = postingJurnal(db, {
+    header: {
+      id: 'awal-berjalan-16e',
+      tanggal: '2025-01-01',
+      no_bukti: 'SA-BRJ',
+      keterangan: 'Saldo awal uji mutasi pinjaman berjalan',
+      jenis: 'SALDO_AWAL',
+    },
+    baris: [
+      D('1001', RP(200_000_000)),
+      K('2050', RP(5_000_000)),
+      K(AKUN_MODAL, RP(195_000_000)),
+    ],
+  });
+  expect(awal.tersimpan, awal.errors.join(' ')).toBe(true);
+
+  const sisa = RP(5_000_000);
+  const simpan = simpanPinjamanLpd(db, {
+    id: 'pjr-berjalan-16e',
+    mode: 'BERJALAN',
+    kreditur: 'LPD Berjalan',
+    tanggal: '2026-01-10',
+    akunKas: '1001',
+    akunBunga: '5063',
+    sisaPokok: sisa,
+    tenor: 2,
+    catatan: 'Pinjaman berjalan uji DB-16e',
+    angsuran: [
+      { ke: 1, jatuh_tempo: '2026-02-01', pokok: RP(2_500_000), bunga: RP(100_000) },
+      { ke: 2, jatuh_tempo: '2026-03-01', pokok: RP(2_500_000), bunga: RP(100_000) },
+    ],
+  });
+  expect(simpan.tersimpan, simpan.errors.join(' ')).toBe(true);
+  const pinjamanId = simpan.pinjaman!.id;
+  const a1 = simpan.pinjaman!.angsuran![0];
+
+  const bayar = bayarAngsuranPinjaman(db, {
+    id: 'pby-berjalan-1',
+    jurnal_id: 'j-berjalan-1',
+    pinjaman_id: pinjamanId,
+    angsuran_id: a1.id,
+    tanggal: '2026-02-05',
+    akun_kas: '1001',
+    pokok: RP(2_000_000),
+    bunga: RP(100_000),
+    denda: 0,
+    noBukti: 'B-BRJ-1',
+    catatan: 'Realisasi angsuran berjalan 1',
+  });
+  expect(bayar.tersimpan, bayar.errors.join(' ')).toBe(true);
+
+  return { db, pinjamanId, sisa };
+}
+
 describe('DB-16e — mutasi bulanan dari jurnal', () => {
   it('menampilkan mutasi lintas bulan dengan saldo awal/akhir berantai', () => {
     const { db, pinjamanId, total } = siapkanFixture();
@@ -182,7 +249,9 @@ describe('DB-16e — mutasi bulanan dari jurnal', () => {
 
     expect(laporan.bulanan[0]).toMatchObject({
       bulan: '2026-01',
-      saldo_awal: total,
+      saldo_awal: 0,
+      pencairan: total,
+      saldo_awal_tercatat: 0,
       pokok: 0,
       saldo_akhir: total,
     });
@@ -226,7 +295,9 @@ describe('DB-16e — mutasi bulanan dari jurnal', () => {
       );
     }
 
-    expect(laporan.saldo_awal_periode).toBe(total);
+    expect(laporan.saldo_awal_periode).toBe(0);
+    expect(laporan.total_pencairan).toBe(total);
+    expect(laporan.total_saldo_awal_tercatat).toBe(0);
     expect(laporan.total_pokok).toBe(RP(8_500_000));
     expect(laporan.total_bunga).toBe(RP(350_000));
     expect(laporan.total_denda).toBe(RP(75_000));
@@ -244,6 +315,174 @@ describe('DB-16e — mutasi bulanan dari jurnal', () => {
       denda: 0,
       kas_keluar: RP(2_650_000),
     });
+  });
+
+  it('T-PJ13: periode sebelum pencairan menampilkan saldo 0 tanpa baris pembayaran', () => {
+    const { db, pinjamanId } = siapkanFixture();
+    const laporan = laporanMutasiPinjaman(db, pinjamanId, {
+      periode: '2025-05',
+    });
+    expect(laporan.bulanan).toHaveLength(1);
+    expect(laporan.bulanan[0]).toMatchObject({
+      bulan: '2025-05',
+      saldo_awal: 0,
+      pencairan: 0,
+      saldo_awal_tercatat: 0,
+      pokok: 0,
+      bunga: 0,
+      denda: 0,
+      kas_keluar: 0,
+      saldo_akhir: 0,
+      jurnal_ids: [],
+      pembayaran: [],
+    });
+    expect(laporan.bulanan[0].catatan_saldo).toBeUndefined();
+    expect(laporan.saldo_awal_periode).toBe(0);
+    expect(laporan.saldo_akhir_periode).toBe(0);
+    expect(laporan.total_pencairan).toBe(0);
+    expect(laporan.total_pokok).toBe(0);
+    // Outstanding seluruh riwayat tetap, bukan saldo periode.
+    expect(laporan.outstanding).toBe(RP(3_500_000));
+  });
+
+  it('T-PJ13: bulan pencairan menampilkan pencairan dan saldo akhir yang benar', () => {
+    const { db, pinjamanId, total } = siapkanFixture();
+    const laporan = laporanMutasiPinjaman(db, pinjamanId, {
+      periode: '2026-01',
+    });
+    expect(laporan.bulanan[0]).toMatchObject({
+      bulan: '2026-01',
+      saldo_awal: 0,
+      pencairan: total,
+      saldo_awal_tercatat: 0,
+      pokok: 0,
+      saldo_akhir: total,
+      pembayaran: [],
+    });
+    expect(laporan.saldo_awal_periode).toBe(0);
+    expect(laporan.total_pencairan).toBe(total);
+    expect(laporan.total_saldo_awal_tercatat).toBe(0);
+    expect(laporan.saldo_akhir_periode).toBe(total);
+  });
+
+  it('T-PJ13: bulan berikutnya berantai dari saldo akhir pencairan', () => {
+    const { db, pinjamanId, total } = siapkanFixture();
+    const laporan = laporanMutasiPinjaman(db, pinjamanId, {
+      mulai: '2026-01-01',
+      sampai: '2026-04-30',
+    });
+    expect(laporan.bulanan.map((b) => b.bulan)).toEqual([
+      '2026-01',
+      '2026-02',
+      '2026-03',
+      '2026-04',
+    ]);
+    expect(laporan.bulanan.map((b) => b.saldo_awal)).toEqual([
+      0,
+      total,
+      RP(9_000_000),
+      RP(6_500_000),
+    ]);
+    expect(laporan.bulanan.map((b) => b.saldo_akhir)).toEqual([
+      total,
+      RP(9_000_000),
+      RP(6_500_000),
+      RP(3_500_000),
+    ]);
+    expect(laporan.total_pencairan).toBe(total);
+    expect(laporan.total_pokok).toBe(RP(8_500_000));
+    expect(laporan.saldo_akhir_periode).toBe(RP(3_500_000));
+    expect(laporan.saldo_akhir_periode).toBe(
+      laporan.saldo_awal_periode +
+        laporan.total_pencairan +
+        laporan.total_saldo_awal_tercatat -
+        laporan.total_pokok,
+    );
+  });
+
+  it('T-PJ13: BERJALAN memakai saldo awal tercatat + catatan, bukan pencairan', () => {
+    const { db, pinjamanId, sisa } = siapkanFixtureBerjalan();
+    const laporan = laporanMutasiPinjaman(db, pinjamanId, {
+      sekarang: '2026-10-23',
+    });
+    expect(laporan.bulanan[0]).toMatchObject({
+      bulan: '2026-01',
+      saldo_awal: 0,
+      pencairan: 0,
+      saldo_awal_tercatat: sisa,
+      pokok: 0,
+      saldo_akhir: sisa,
+    });
+    expect(laporan.bulanan[0].catatan_saldo).toContain(
+      'Saldo awal tercatat pada 2026-01-10; bukan arus kas',
+    );
+    expect(laporan.bulanan[1]).toMatchObject({
+      bulan: '2026-02',
+      saldo_awal: sisa,
+      pencairan: 0,
+      saldo_awal_tercatat: 0,
+      pokok: RP(2_000_000),
+      saldo_akhir: RP(3_000_000),
+    });
+    expect(laporan.bulanan[1].catatan_saldo).toBeUndefined();
+    expect(laporan.saldo_awal_periode).toBe(0);
+    expect(laporan.total_pencairan).toBe(0);
+    expect(laporan.total_saldo_awal_tercatat).toBe(sisa);
+    expect(laporan.saldo_akhir_periode).toBe(
+      laporan.saldo_awal_periode +
+        laporan.total_pencairan +
+        laporan.total_saldo_awal_tercatat -
+        laporan.total_pokok,
+    );
+
+    // Periode sebelum pencatatan tetap 0 dan tanpa saldo fiktif.
+    const sebelum = laporanMutasiPinjaman(db, pinjamanId, {
+      periode: '2025-12',
+    });
+    expect(sebelum.bulanan[0]).toMatchObject({
+      saldo_awal: 0,
+      saldo_awal_tercatat: 0,
+      pencairan: 0,
+      saldo_akhir: 0,
+      pembayaran: [],
+    });
+    expect(sebelum.bulanan[0].catatan_saldo).toBeUndefined();
+
+    // Periode setelah pencatatan: saldo awal diturunkan dari snapshot dan
+    // diberi catatan agar tidak tampak sebagai angka historis tanpa asal.
+    const feb = laporanMutasiPinjaman(db, pinjamanId, {
+      periode: '2026-02',
+    });
+    expect(feb.saldo_awal_periode).toBe(sisa);
+    expect(feb.bulanan[0].saldo_awal_tercatat).toBe(0);
+    expect(feb.bulanan[0].catatan_saldo).toContain(
+      'diturunkan dari saldo awal tercatat pada 2026-01-10; bukan arus kas',
+    );
+    expect(feb.bulanan[0].saldo_akhir).toBe(RP(3_000_000));
+  });
+
+  it('T-PJ13: builder HTML/PDF menampilkan pencairan dan saldo awal tercatat yang sama', () => {
+    const pencairan = siapkanFixture();
+    const htmlPencairan = pinjamanMutasiToHtml(
+      laporanMutasiPinjaman(pencairan.db, pencairan.pinjamanId, {
+        periode: '2026-01',
+      }),
+    );
+    expect(htmlPencairan).toContain('<th>Pencairan</th>');
+    expect(htmlPencairan).toContain('<th>Saldo awal tercatat</th>');
+    expect(htmlPencairan).toContain('Rp 12.000.000');
+
+    const berjalan = siapkanFixtureBerjalan();
+    const htmlBerjalan = pinjamanMutasiToHtml(
+      laporanMutasiPinjaman(berjalan.db, berjalan.pinjamanId, {
+        periode: '2026-01',
+      }),
+    );
+    expect(htmlBerjalan).toContain('<th>Saldo awal tercatat</th>');
+    expect(htmlBerjalan).toContain('Rp 5.000.000');
+    expect(htmlBerjalan).toContain(
+      'Saldo awal tercatat pada 2026-01-10; bukan arus kas',
+    );
   });
 
   it('mencocokkan total pokok/bunga/denda/kas dengan jurnal dan COA', () => {
@@ -415,6 +654,132 @@ describe('DB-16e — mutasi bulanan dari jurnal', () => {
       tanggal_jurnal: '2026-02-05',
       tanggal_bayar: '2026-02-05',
     });
+  });
+
+  // T-PJ17: jurnal balik tetap ada di histori (neto nol), tetapi bukan
+  // "catatan pembayaran" aktif. Referensi bukti harus dari pembayaran aktif.
+  it('tidak menghitung pembayaran yang dibatalkan sebagai catatan pembayaran', () => {
+    const db = openDb(':memory:');
+    dbTerbuka.push(db);
+    const awal = postingJurnal(db, {
+      header: {
+        id: 'awal-batal-16e',
+        tanggal: '2026-01-01',
+        no_bukti: 'SA-BATAL',
+        keterangan: 'Saldo awal uji pembatalan mutasi',
+        jenis: 'SALDO_AWAL',
+      },
+      baris: [D('1001', RP(200_000_000)), K(AKUN_MODAL, RP(200_000_000))],
+    });
+    expect(awal.tersimpan, awal.errors.join(' ')).toBe(true);
+
+    const simpan = simpanPinjamanLpd(db, {
+      id: 'pjr-batal-16e',
+      mode: 'PENCAIRAN',
+      kreditur: 'LPD Desa Adat',
+      tanggal: '2026-01-02',
+      akunKas: '1014',
+      akunBunga: '5063',
+      pokok: RP(6_000_000),
+      tenor: 2,
+      catatan: 'Pinjaman uji pembatalan mutasi',
+      angsuran: [1, 2].map((ke) => ({
+        ke,
+        jatuh_tempo: `2026-0${ke + 1}-01`,
+        pokok: RP(3_000_000),
+        bunga: RP(100_000),
+        catatan: `Angsuran ${ke}`,
+      })),
+    });
+    expect(simpan.tersimpan, simpan.errors.join(' ')).toBe(true);
+    const pinjamanId = simpan.pinjaman!.id;
+    const a1 = simpan.pinjaman!.angsuran![0];
+
+    const cicil = (
+      id: string,
+      tanggal: string,
+      pokok: number,
+      bunga: number,
+      noBukti: string,
+    ): void => {
+      const hasil = bayarAngsuranPinjaman(db, {
+        id,
+        jurnal_id: `j-${id}`,
+        pinjaman_id: pinjamanId,
+        angsuran_id: a1.id,
+        tanggal,
+        akun_kas: '1014',
+        pokok,
+        bunga,
+        denda: 0,
+        noBukti,
+        catatan: `Cicilan angsuran 1 (${noBukti})`,
+      });
+      expect(hasil.tersimpan, hasil.errors.join(' ')).toBe(true);
+    };
+    cicil('pby-b1', '2026-02-05', RP(1_000_000), RP(100_000), 'B-B1');
+    cicil('pby-b2', '2026-02-20', RP(2_000_000), 0, 'B-B2');
+
+    const sebelum = laporanMutasiPinjaman(db, pinjamanId, {
+      periode: '2026-02',
+    });
+    expect(sebelum.jadwal[0]).toMatchObject({
+      jumlah_pembayaran: 2,
+      pembayaran_id: 'pby-b1',
+      no_bukti: 'B-B1',
+    });
+
+    // Batalkan cicilan pertama: satu catatan aktif tersisa (B-B2).
+    const batal1 = batalkanPembayaranPinjaman(db, {
+      id: 'pby-b1',
+      alasan: 'Nominal cicilan pertama salah dicatat',
+    });
+    expect(batal1.tersimpan, batal1.errors.join(' ')).toBe(true);
+
+    const setelahSatu = laporanMutasiPinjaman(db, pinjamanId, {
+      periode: '2026-02',
+    });
+    expect(setelahSatu.jadwal[0]).toMatchObject({
+      jumlah_pembayaran: 1,
+      pembayaran_id: 'pby-b2',
+      jurnal_id: 'j-pby-b2',
+      no_bukti: 'B-B2',
+      tanggal_jurnal: '2026-02-20',
+      pokok_realisasi: RP(2_000_000),
+      bunga_realisasi: 0,
+    });
+    expect(setelahSatu.outstanding).toBe(RP(4_000_000));
+
+    // Batalkan cicilan kedua: tidak ada catatan aktif, referensi kosong.
+    const batal2 = batalkanPembayaranPinjaman(db, {
+      id: 'pby-b2',
+      alasan: 'Cicilan kedua juga salah dan dibatalkan',
+    });
+    expect(batal2.tersimpan, batal2.errors.join(' ')).toBe(true);
+
+    const setelahDua = laporanMutasiPinjaman(db, pinjamanId, {
+      periode: '2026-02',
+    });
+    expect(setelahDua.jadwal[0]).toMatchObject({
+      jumlah_pembayaran: 0,
+      pembayaran_id: null,
+      jurnal_id: null,
+      no_bukti: null,
+      tanggal_bayar: null,
+      tanggal_jurnal: null,
+      pokok_realisasi: 0,
+      bunga_realisasi: 0,
+      dibayar: false,
+    });
+    expect(setelahDua.outstanding).toBe(RP(6_000_000));
+    // Histori tetap terlihat: 2 pembayaran asli + 2 jurnal balik, semuanya
+    // bukan catatan aktif (pasangan asli ikut ditandai dibatalkan).
+    expect(setelahDua.bulanan[0].pembayaran).toHaveLength(4);
+    expect(
+      setelahDua.bulanan[0].pembayaran.filter((p) => p.dibatalkan),
+    ).toHaveLength(4);
+    expect(setelahDua.total_pokok).toBe(0);
+    expect(setelahDua.total_bunga).toBe(0);
   });
 
   it('memfilter satu bulan dan menampilkan periode kosong tanpa mengubah saldo', () => {
@@ -590,6 +955,8 @@ describe('DB-16e — validasi, IPC, API, UI, dan dokumentasi', () => {
     expect(UI).toContain('api.pinjamanMutasi');
     expect(UI).toContain('Jadwal vs Realisasi');
     expect(UI).toContain('Saldo awal periode');
+    expect(UI).toContain('Pencairan');
+    expect(UI).toContain('Saldo awal tercatat');
     expect(UI).toContain('Total kas keluar');
     expect(UI).toContain('Tanggal jurnal');
     expect(UI).toContain('No. bukti');

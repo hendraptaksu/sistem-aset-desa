@@ -2387,3 +2387,79 @@ describe('T-PT06 — audit saldo piutang (1050)', () => {
     });
   });
 });
+
+describe('T-PJ14 — audit pinjaman lama berakun bunga 5050', () => {
+  /**
+   * Data lama: pinjaman dengan akun_bunga 5050 BIAYA LAIN-LAIN. Dibuat lewat
+   * SQL karena API baru menolak 5050. sisa_pokok_awal 0 agar tidak memicu
+   * temuan rekonsiliasi 2050 yang tidak relevan dengan uji ini.
+   */
+  function seedPinjaman5050(
+    db: Database.Database,
+    id = 'pjr-bunga-denda',
+    akunBunga = '5050',
+  ): void {
+    db.prepare(
+      `INSERT INTO pinjaman
+         (id, kreditur, akun_kas, akun_bunga, pokok_awal, sisa_pokok_awal,
+          tanggal_mulai, tenor_bulan, jurnal_pencairan_id, catatan, created_at)
+       VALUES (?, 'LPD Lama', '1001', ?, 1, 0, '2025-01-02', NULL, NULL, '', ?)`,
+    ).run(id, akunBunga, WAKTU);
+  }
+
+  it('data lama 5050 menghasilkan temuan PINJAMAN_AKUN_BUNGA_DENDA tanpa mengubah data', () => {
+    denganDb((db) => {
+      seedPinjaman5050(db);
+
+      const temuan = auditIntegritas(db).temuan.find(
+        (t) => t.kode === 'PINJAMAN_AKUN_BUNGA_DENDA',
+      );
+      expect(temuan).toMatchObject({
+        kode: 'PINJAMAN_AKUN_BUNGA_DENDA',
+        detail: {
+          pinjaman_id: 'pjr-bunga-denda',
+          akun_bunga: '5050',
+          saran_akun_bunga: '5063',
+        },
+      });
+      expect(temuan?.pesan).toMatch(/denda/i);
+      expect(temuan?.pesan).toMatch(/Koreksi header pinjaman/i);
+      expect(temuan?.pesan).toMatch(/tidak mengubah data lama otomatis/i);
+
+      // Tidak ada perubahan otomatis pada akun_bunga.
+      expect(
+        (
+          db
+            .prepare('SELECT akun_bunga FROM pinjaman WHERE id = ?')
+            .get('pjr-bunga-denda') as { akun_bunga: string }
+        ).akun_bunga,
+      ).toBe('5050');
+    });
+  });
+
+  it('pinjaman normal 5063 tidak menghasilkan temuan tersebut', () => {
+    denganDb((db) => {
+      seedPinjaman5050(db, 'pjr-bunga-normal', '5063');
+      expect(kodeTemuan(db)).not.toContain('PINJAMAN_AKUN_BUNGA_DENDA');
+    });
+  });
+
+  it('temuan non-blok: tutup buku tetap boleh saat ada data lama 5050', () => {
+    denganDb((db) => {
+      seedPinjaman5050(db);
+
+      const preview = previewTutupBuku(db, 2025, '2026-12-12');
+      expect(preview.temuanIntegritas.map((t) => t.kode)).toContain(
+        'PINJAMAN_AKUN_BUNGA_DENDA',
+      );
+      expect(preview.boleh).toBe(true);
+      expect(preview.errors).toEqual([]);
+
+      const hasil = tutupBuku(db, 2025, { sekarang: '2026-12-12' });
+      expect(hasil.tersimpan, hasil.errors.join(' ')).toBe(true);
+      expect(hasil.temuanIntegritas.map((t) => t.kode)).toContain(
+        'PINJAMAN_AKUN_BUNGA_DENDA',
+      );
+    });
+  });
+});

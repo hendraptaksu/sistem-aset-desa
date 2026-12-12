@@ -9,6 +9,9 @@
 // - seluruh guard menolak tanpa mengubah data.
 
 import { afterEach, describe, expect, it } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import type Database from 'better-sqlite3';
 import { openDb } from '../src/db/database.js';
 import { postingJurnal } from '../src/db/posting.js';
@@ -31,6 +34,7 @@ import {
   bolehKoreksiJadwalSisa,
   buatJadwalKoreksiOtomatis,
   hitungSisaKoreksi,
+  jumlahBarisKoreksi,
   tanggalMinimalKoreksi,
   validasiJadwalKoreksi,
 } from '../src/renderer/components/pinjaman/bantuan.js';
@@ -690,6 +694,27 @@ describe('T-PJ08 — helper UI koreksi jadwal', () => {
     // Baris ke-2 belum dibayar, baris ke-3 sudah → lubang di tengah.
     const bayarList = [pembayaranUji({ angsuran_id: 3 })];
     expect(bolehKoreksiJadwalSisa(p, bayarList)).toBe(false);
+  });
+
+  it('T-PJ17: jumlah baris koreksi menghitung baris, bukan nomor ke terakhir', () => {
+    // Data lama bisa punya nomor `ke` tidak kontigu (mis. 1 dan 5). Jumlah
+    // baris setelah koreksi = 2 terkunci + 2 baru = 4, bukan max(ke) + 2 = 7.
+    const dasar = pinjamanUji().angsuran![0];
+    const terkunci = [dasar, { ...dasar, id: 5, ke: 5 }];
+    const jadwal = [barisBaru(6, '2026-02-01'), barisBaru(7, '2026-03-01')];
+    expect(jumlahBarisKoreksi(terkunci, jadwal)).toBe(4);
+    expect(
+      terkunci.reduce((maks, a) => Math.max(maks, a.ke), 0) + jadwal.length,
+    ).toBe(7);
+
+    // Pesan sukses di hook memakai helper ini, bukan pola max(ke) lama.
+    const root = fileURLToPath(new URL('../', import.meta.url));
+    const tab = readFileSync(
+      join(root, 'src/renderer/components/pinjaman/usePinjamanTab.ts'),
+      'utf8',
+    );
+    expect(tab).toContain('jumlahBarisKoreksi(');
+    expect(tab).not.toContain('keAwalKoreksi + jadwalKoreksi.length');
   });
 
   it('generator membagi pokok rata ke Rupiah penuh dan menggeser ke setelah baris terkunci', () => {

@@ -8,8 +8,10 @@
 // - Bunga = neto debit akun bunga pinjaman.
 // - Denda = neto debit akun BEBAN lain (biasanya 5050).
 // - Kas keluar = kredit akun kas/bank pada jurnal pembayaran.
-// - Saldo awal/akhir bulan adalah TURUNAN, bukan kolom tersimpan. Saldo awal
-//   periode = sisa_pokok_awal - pokok jurnal yang tanggalnya sebelum periode.
+// - Saldo awal/akhir bulan adalah TURUNAN, bukan kolom tersimpan.
+// - T-PJ13: saldo awal mengikuti `tanggal_mulai`. Pinjaman PENCAIRAN menambah
+//   komponen `pencairan` pada bulan pencairan; pinjaman BERJALAN menambahkan
+//   `saldo_awal_tercatat` (snapshot, bukan arus kas) beserta catatannya.
 // - Tanggal periode memakai tanggal jurnal, bukan tanggal link pembayaran.
 //
 // Jadwal vs realisasi membandingkan `pinjaman_angsuran` (rencana) dengan
@@ -58,6 +60,12 @@ export type PembayaranMutasiPinjaman = {
   catatan?: string;
   no_bukti?: string;
   keterangan?: string;
+  /**
+   * T-PJ17: true untuk baris jurnal balik (`reversal_of` jurnal pembayaran).
+   * Baris batal tetap masuk histori/nominal (neto nol), tetapi tidak dihitung
+   * sebagai catatan pembayaran aktif pada jadwal vs realisasi.
+   */
+  dibatalkan?: boolean;
 };
 
 /** Rencana angsuran yang dibandingkan dengan realisasi jurnal. */
@@ -105,6 +113,8 @@ export type RincianMutasiPembayaran = {
   bunga: number;
   denda: number;
   kas_keluar: number;
+  /** T-PJ17: baris ini adalah jurnal balik, bukan pembayaran aktif. */
+  dibatalkan?: boolean;
 };
 
 export type MutasiPinjamanBulanan = {
@@ -112,6 +122,12 @@ export type MutasiPinjamanBulanan = {
   mulai: string;
   sampai: string;
   saldo_awal: number;
+  /** T-PJ13: pencairan pada bulan ini (hanya PENCAIRAN, bukan arus kas berulang). */
+  pencairan: number;
+  /** T-PJ13: snapshot saldo awal BERJALAN; bukan arus kas. */
+  saldo_awal_tercatat: number;
+  /** Penjelasan asal saldo bila bukan arus kas (mis. saldo awal BERJALAN). */
+  catatan_saldo?: string;
   pokok: number;
   bunga: number;
   denda: number;
@@ -161,6 +177,12 @@ export type MutasiPinjamanInput = {
     akun_bunga: string;
     sisa_pokok_awal: number;
     tanggal_mulai: string;
+    /**
+     * T-PJ13: asal saldo. PENCAIRAN = `sisa_pokok_awal` berasal dari jurnal
+     * pencairan; BERJALAN = snapshot Saldo Awal 2050 tanpa jurnal pencairan.
+     * Default PENCAIRAN agar pemanggil lama tetap kompatibel.
+     */
+    sumber?: 'PENCAIRAN' | 'BERJALAN';
   };
   jadwal: readonly AngsuranMutasiPinjaman[];
   pembayaran: readonly PembayaranMutasiPinjaman[];
@@ -174,6 +196,10 @@ export type MutasiPinjamanHasil = {
   periode: PeriodeMutasiPinjaman;
   /** Saldo pokok pada awal periode. */
   saldo_awal_periode: number;
+  /** T-PJ13: total pencairan baru pada periode (arus kas masuk). */
+  total_pencairan: number;
+  /** T-PJ13: total snapshot saldo awal BERJALAN pada periode; bukan arus kas. */
+  total_saldo_awal_tercatat: number;
   total_pokok: number;
   total_bunga: number;
   total_denda: number;
@@ -370,6 +396,7 @@ export function hitungMutasiPinjaman(
       keterangan: String(p.keterangan ?? ''),
       catatan: String(p.catatan ?? ''),
       angsuran_id: p.angsuran_id,
+      dibatalkan: p.dibatalkan === true,
       ...rincianDariJurnal(
         p.jurnal_id,
         petaBaris,
@@ -389,24 +416,67 @@ export function hitungMutasiPinjaman(
     .filter((p) => p.tanggal < periode.mulai)
     .reduce((s, p) => s + p.pokok, 0);
 
-  let saldo = input.pinjaman.sisa_pokok_awal - pokokSebelumPeriode;
+  // T-PJ13: sebelum `tanggal_mulai` tidak ada saldo. Bila periode dimulai
+  // setelah pencairan/pencatatan, saldo awal periode = nominal awal dikurangi
+  // pokok yang sudah dibayar sebelum periode (bukan saldo penuh sejak dahulu).
+  const sumber = input.pinjaman.sumber ?? 'PENCAIRAN';
+  const tanggalMulai = input.pinjaman.tanggal_mulai;
+  let saldo =
+    periode.mulai <= tanggalMulai
+      ? 0
+      : input.pinjaman.sisa_pokok_awal - pokokSebelumPeriode;
   const saldoAwalPeriode = saldo;
-  const bulanan: MutasiPinjamanBulanan[] = daftarBulan(periode).map((b) => {
-    const dalamBulan = pembayaran.filter(
-      (p) => p.tanggal >= b.mulai && p.tanggal <= b.sampai,
-    );
+  const bulanan: MutasiPinjamanBulanan[] = daftarBulan(periode).map((b, i) => {
+    // Sebelum pencairan tidak ada baris pembayaran yang ditampilkan.
+    const dalamBulan =
+      b.sampai < tanggalMulai
+        ? []
+        : pembayaran.filter(
+            (p) => p.tanggal >= b.mulai && p.tanggal <= b.sampai,
+          );
     const pokok = dalamBulan.reduce((s, p) => s + p.pokok, 0);
     const bunga = dalamBulan.reduce((s, p) => s + p.bunga, 0);
     const denda = dalamBulan.reduce((s, p) => s + p.denda, 0);
     const kasKeluar = dalamBulan.reduce((s, p) => s + p.kas_keluar, 0);
+    const tanggalDalamBulan =
+      tanggalMulai >= b.mulai && tanggalMulai <= b.sampai;
+    const pencairan =
+      sumber === 'PENCAIRAN' && tanggalDalamBulan
+        ? input.pinjaman.sisa_pokok_awal
+        : 0;
+    const saldoAwalTercatat =
+      sumber === 'BERJALAN' && tanggalDalamBulan
+        ? input.pinjaman.sisa_pokok_awal
+        : 0;
     const saldoAwal = saldo;
-    const saldoAkhir = saldoAwal - pokok;
+    const saldoAkhir = saldoAwal + pencairan + saldoAwalTercatat - pokok;
     saldo = saldoAkhir;
+
+    // Snapshot BERJALAN bukan arus kas: beri catatan eksplisit. Bila periode
+    // dimulai setelah tanggal pencatatan, saldo awal periode juga diturunkan
+    // dari snapshot itu agar tidak tampak sebagai angka historis tanpa asal.
+    let catatanSaldo: string | undefined;
+    if (saldoAwalTercatat !== 0) {
+      catatanSaldo = `Saldo awal tercatat pada ${tanggalMulai}; bukan arus kas.`;
+    } else if (
+      sumber === 'BERJALAN' &&
+      i === 0 &&
+      periode.mulai > tanggalMulai &&
+      saldoAwal !== 0
+    ) {
+      catatanSaldo =
+        `Saldo awal periode diturunkan dari saldo awal tercatat pada ` +
+        `${tanggalMulai}; bukan arus kas.`;
+    }
+
     return {
       bulan: b.bulan,
       mulai: b.mulai,
       sampai: b.sampai,
       saldo_awal: saldoAwal,
+      pencairan,
+      saldo_awal_tercatat: saldoAwalTercatat,
+      ...(catatanSaldo ? { catatan_saldo: catatanSaldo } : {}),
       pokok,
       bunga,
       denda,
@@ -417,6 +487,11 @@ export function hitungMutasiPinjaman(
     };
   });
 
+  const totalPencairan = bulanan.reduce((s, b) => s + b.pencairan, 0);
+  const totalSaldoAwalTercatat = bulanan.reduce(
+    (s, b) => s + b.saldo_awal_tercatat,
+    0,
+  );
   const totalPokok = bulanan.reduce((s, b) => s + b.pokok, 0);
   const totalBunga = bulanan.reduce((s, b) => s + b.bunga, 0);
   const totalDenda = bulanan.reduce((s, b) => s + b.denda, 0);
@@ -442,9 +517,14 @@ export function hitungMutasiPinjaman(
     .map((a) => {
       const daftar = perAngsuran.get(a.id) ?? [];
       // T-B08: angsuran boleh dicicil (`angsuran_id` boleh ganda). Referensi
-      // bukti diisi dari pembayaran pertama (tertua menurut tanggal jurnal)
-      // agar jejak bukti tidak hilang; `jumlah_pembayaran` menandai cicilan.
-      const p = daftar[0];
+      // bukti diisi dari pembayaran aktif pertama (tertua menurut tanggal
+      // jurnal) agar jejak bukti tidak hilang; `jumlah_pembayaran` menandai
+      // cicilan.
+      // T-PJ17: jurnal balik tetap ada di histori dan nominal realisasi
+      // (neto nol), tetapi bukan catatan pembayaran aktif. Jangan menampilkan
+      // "dibayar dalam N catatan" untuk pembayaran yang sudah dibatalkan.
+      const aktif = daftar.filter((it) => !it.dibatalkan);
+      const p = aktif[0];
       const pokokRealisasi = daftar.reduce((s, it) => s + it.pokok, 0);
       const bungaRealisasi = daftar.reduce((s, it) => s + it.bunga, 0);
       const dendaRealisasi = daftar.reduce((s, it) => s + it.denda, 0);
@@ -467,7 +547,7 @@ export function hitungMutasiPinjaman(
         selisih_bunga: bungaRealisasi - a.bunga,
         dibayar: ringkasan.dibayar,
         status: ringkasan.status,
-        jumlah_pembayaran: daftar.length,
+        jumlah_pembayaran: aktif.length,
         pembayaran_id: p?.pembayaran_id ?? null,
         jurnal_id: p?.jurnal_id ?? null,
         no_bukti: p?.no_bukti ?? null,
@@ -484,6 +564,8 @@ export function hitungMutasiPinjaman(
     pinjaman: input.pinjaman,
     periode,
     saldo_awal_periode: saldoAwalPeriode,
+    total_pencairan: totalPencairan,
+    total_saldo_awal_tercatat: totalSaldoAwalTercatat,
     total_pokok: totalPokok,
     total_bunga: totalBunga,
     total_denda: totalDenda,

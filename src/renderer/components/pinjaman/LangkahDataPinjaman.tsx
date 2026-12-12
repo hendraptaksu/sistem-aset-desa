@@ -160,15 +160,26 @@ export function LangkahDataPinjaman({
         <Field label="Akun bunga pinjaman">
           <Select
             value={akunBunga}
-            disabled={busy}
+            disabled={busy || bungaList.length === 0}
             onChange={(e) => onAkunBunga(e.target.value)}
           >
+            {bungaList.length === 0 && (
+              <option value="">— belum ada akun bunga —</option>
+            )}
             {bungaList.map((b) => (
               <option key={b.kode} value={b.kode}>
                 {b.kode} — {b.nama}
               </option>
             ))}
           </Select>
+          {bungaList.length === 0 && (
+            <p className="text-helper text-amber-800">
+              Tidak ada akun BEBAN aktif selain 5050 BIAYA LAIN-LAIN. Akun 5050
+              dipakai untuk denda dan tidak boleh dipilih sebagai bunga; tambah
+              atau aktifkan akun bunga (mis. 5063 BEBAN BUNGA PINJAMAN) di
+              master akun.
+            </p>
+          )}
         </Field>
         <Field label="Tenor (bulan, opsional)">
           <TextInput

@@ -37,9 +37,11 @@ const DOKUMEN_KANONIK = [
   'debugging.md',
   'template-cetak.md',
   'rilis.md',
+  'audit-pinjaman-2026-12-11.md',
   'tiket-audit-ui-2026-11.md',
   'tiket-pinjaman-2026-12.md',
   'tiket-pinjaman-ia-2026-12.md',
+  'tiket-pinjaman-perbaikan-2026-12.md',
   'tiket-piutang-2026-12.md',
 ] as const;
 

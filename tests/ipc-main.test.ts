@@ -225,6 +225,9 @@ const CHANNEL_IPC = [
   'pinjaman:batal',
   'pinjaman:detail',
   'pinjaman:hapus',
+  'pinjaman:info-hapus',
+  'pinjaman:info-koreksi-header',
+  'pinjaman:koreksi-header',
   'pinjaman:koreksi-jadwal',
   'pinjaman:list',
   'pinjaman:mutasi',
@@ -243,11 +246,11 @@ const CHANNEL_IPC = [
 ];
 
 describe('P2-7 — registrasi handler IPC', () => {
-  it('mendaftarkan seluruh 72 channel lewat deps.handle', () => {
+  it('mendaftarkan seluruh 75 channel lewat deps.handle', () => {
     const env = buatEnv();
-    expect(env.handlers.size).toBe(72);
+    expect(env.handlers.size).toBe(75);
     expect([...env.handlers.keys()].sort()).toEqual([...CHANNEL_IPC].sort());
-    expect(CHANNEL_IPC).toHaveLength(72);
+    expect(CHANNEL_IPC).toHaveLength(75);
   });
 
   it('DB-31: channel rekonsiliasi bank sudah tidak terdaftar', () => {
@@ -2966,6 +2969,82 @@ describe('DB-16c — IPC pinjaman LPD', () => {
       catatan: 'baru 2',
     });
     // Tidak ada jurnal baru dari koreksi rencana.
+    expect((await env.panggil('jurnal:list', {})).data.length).toBe(jurnalSebelum);
+  });
+
+  it('T-PJ11: pinjaman:koreksi-header mengoreksi sisa pokok BERJALAN tanpa jurnal baru', async () => {
+    const env = buatEnv();
+    const awal = await env.panggil('saldo-awal:posting', {
+      tanggal: '2026-01-01',
+      saldo: [
+        { akun_kode: '1001', nominal: 10_000_000 },
+        { akun_kode: '2050', nominal: 4_000_000 },
+      ],
+    });
+    expect(awal.ok, awal.error).toBe(true);
+    const simpan = await env.panggil('pinjaman:simpan', {
+      mode: 'BERJALAN',
+      kreditur: 'LPD IPC Header',
+      tanggal: '2026-01-02',
+      akunKas: '1014',
+      akunBunga: '5063',
+      sisaPokok: 4_000_000,
+      angsuran: [
+        { ke: 1, jatuh_tempo: '2026-02-01', pokok: 2_000_000, bunga: 100_000 },
+        { ke: 2, jatuh_tempo: '2026-03-01', pokok: 2_000_000, bunga: 100_000 },
+      ],
+    });
+    expect(simpan.ok, simpan.error).toBe(true);
+    const p = simpan.data.pinjaman;
+
+    const bayar = await env.panggil('pinjaman:bayar', {
+      pinjamanId: p.id,
+      angsuranId: p.angsuran[0].id,
+      tanggal: tanggalLokal(),
+      akunKas: '1001',
+      pokok: 2_000_000,
+      bunga: 100_000,
+    });
+    expect(bayar.ok, bayar.error).toBe(true);
+    const jurnalSebelum = (await env.panggil('jurnal:list', {})).data.length;
+
+    const info = await env.panggil('pinjaman:info-koreksi-header', {
+      id: p.id,
+    });
+    expect(info.ok, info.error).toBe(true);
+    expect(info.data).toMatchObject({
+      sisa_pokok_awal: 4_000_000,
+      outstanding: 2_000_000,
+      total_pokok_terkunci: 2_000_000,
+      jumlah_baris_terkunci: 1,
+      jumlah_baris_dapat_diganti: 1,
+      ada_pembayaran_aktif: true,
+    });
+
+    const mulai = tambahBulanUtc(tanggalLokal(), 1);
+    const alasanPendek = await env.panggil('pinjaman:koreksi-header', {
+      id: p.id,
+      alasan: 'x',
+      sisaPokokBaru: 3_000_000,
+      jadwal: [{ ke: 2, jatuh_tempo: mulai, pokok: 1_000_000, bunga: 0 }],
+    });
+    expect(alasanPendek.ok).toBe(false);
+    expect(alasanPendek.error).toMatch(/minimal 5 karakter/i);
+
+    const hasil = await env.panggil('pinjaman:koreksi-header', {
+      id: p.id,
+      alasan: 'Sisa pokok salah input, disepakati tiga juta',
+      sisaPokokBaru: 3_000_000,
+      jadwal: [{ ke: 2, jatuh_tempo: mulai, pokok: 1_000_000, bunga: 100_000 }],
+    });
+    expect(hasil.ok, hasil.error).toBe(true);
+    expect(hasil.data.pinjaman).toMatchObject({
+      sisa_pokok_awal: 3_000_000,
+      outstanding: 1_000_000,
+      tenor_bulan: 2,
+    });
+    expect(hasil.data.pinjaman.angsuran).toHaveLength(2);
+    expect(hasil.data.perluKoreksi2050).toBe(true);
     expect((await env.panggil('jurnal:list', {})).data.length).toBe(jurnalSebelum);
   });
 });

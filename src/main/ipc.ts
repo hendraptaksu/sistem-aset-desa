@@ -60,6 +60,8 @@ import {
   batalkanPinjaman,
   getPinjaman,
   hapusPinjamanBerjalan,
+  infoKoreksiHeaderPinjaman,
+  koreksiHeaderPinjamanBerjalan,
   koreksiJadwalSisaPinjaman,
   listPinjamanBayar,
   laporanMutasiPinjaman,
@@ -68,8 +70,10 @@ import {
   simpanPinjamanLpd,
 } from '../db/pinjaman.js';
 import {
+  rekonsiliasiGl2050,
   rekonsiliasiPinjaman,
   rekonsiliasiSemuaPinjaman,
+  saldoAwal2050,
 } from '../db/pinjamanRekonsiliasi.js';
 import {
   auditIntegritas,
@@ -130,9 +134,12 @@ import {
   validasiBentukPinjamanBayar,
   validasiBentukPembatalanPinjaman,
   validasiBentukHapusPinjamanBerjalan,
+  validasiBentukInfoHapusPinjaman,
+  validasiBentukKoreksiHeaderPinjaman,
   validasiBentukKoreksiJadwalPinjaman,
   validasiBentukPinjamanMutasi,
   validasiBentukPinjamanRekonsiliasi,
+  validasiOpsiPeriodeTertutup,
   validasiBentukPinjamanSimpan,
   validasiBentukSaldoAwal,
   validasiBentukTransaksiInput,
@@ -1327,6 +1334,8 @@ export function registerIpc(deps: IpcDeps): void {
       if (k) return fail(k);
       const bentuk = validasiBentukPinjamanSimpan(input);
       if (!bentuk.ok) return fail(bentuk.error);
+      const periode = validasiOpsiPeriodeTertutup(opsi);
+      if (!periode.ok) return fail(periode.error);
 
       const konfirmasi =
         typeof opsi === 'object' &&
@@ -1337,6 +1346,10 @@ export function registerIpc(deps: IpcDeps): void {
       const hasil = simpanPinjamanLpd(deps.db(), bentuk.input, {
         konfirmasiPeringatan: konfirmasi,
         alasanPeringatan: bacaTeksOpsi(opsi, 'alasanPeringatan'),
+        // T-PJ15: override subledger BERJALAN hanya lewat field eksplisit.
+        konfirmasiPeriodeTertutup:
+          periode.input.konfirmasiPeriodeTertutup === true,
+        alasanPeriodeTertutup: periode.input.alasanPeriodeTertutup,
         // Pinjaman pencairan adalah transaksi baru; ikuti pintu input lain
         // yang mewajibkan saldo awal, kecuali operator sudah mengonfirmasi.
         wajibSaldoAwal: true,
@@ -1353,8 +1366,10 @@ export function registerIpc(deps: IpcDeps): void {
         const perluKonfirmasi =
           hasil.perluKonfirmasi &&
           (hasil.errors.length === 0 ||
-            hasil.errors.every((m) =>
-              m.includes('wajib disertai alasan minimal 5 karakter'),
+            hasil.errors.every(
+              (m) =>
+                m.includes('wajib disertai alasan minimal 5 karakter') ||
+                m.toLowerCase().includes('periode tertutup'),
             ));
         return fail(pesan, perluAlasan, perluKonfirmasi);
       }
@@ -1499,9 +1514,30 @@ export function registerIpc(deps: IpcDeps): void {
     }
   });
 
-  // T-PJ01: hapus aman pinjaman mode BERJALAN yang belum tersentuh. Guard
-  // lengkap (tanpa pembayaran/jurnal) tetap di DB layer; IPC hanya
-  // menormalkan bentuk input dan meneruskan alasan audit.
+  // T-PJ09: angka baca-saja untuk modal konfirmasi hapus. Saldo Awal/GL 2050
+  // tidak berubah saat hard delete, jadi operator harus melihat nilainya lebih
+  // dulu. Handler ini tidak menulis apa pun.
+  daftarkan('pinjaman:info-hapus', (_e, input: unknown) => {
+    try {
+      const k = perluBuka();
+      if (k) return fail(k);
+      const bentuk = validasiBentukInfoHapusPinjaman(input);
+      if (!bentuk.ok) return fail(bentuk.error);
+      const pinjaman = getPinjaman(deps.db(), bentuk.input.id);
+      if (!pinjaman) return fail('Pinjaman tidak ditemukan.');
+      return ok({
+        sisa_pokok_awal: pinjaman.sisa_pokok_awal,
+        saldo_awal_2050: saldoAwal2050(deps.db()),
+        gl_2050: rekonsiliasiGl2050(deps.db()).gl_2050,
+      });
+    } catch (e) {
+      return fail(pesanError(e, GAGAL_PINJAMAN));
+    }
+  });
+
+  // T-PJ01/T-PJ09: hapus aman pinjaman mode BERJALAN yang belum tersentuh.
+  // Guard lengkap (tanpa pembayaran/jurnal, konfirmasi Saldo Awal) tetap di
+  // DB layer; IPC hanya menormalkan bentuk input dan meneruskan alasan audit.
   daftarkan('pinjaman:hapus', (_e, input: unknown) => {
     try {
       const k = perluBuka();
@@ -1514,7 +1550,7 @@ export function registerIpc(deps: IpcDeps): void {
           pesanValidasi(hasil.errors) ||
           pesanValidasi(hasil.peringatan) ||
           'Pinjaman gagal dihapus.';
-        return fail(pesan);
+        return fail(pesan, false, hasil.perluKonfirmasi === true);
       }
       return ok({
         pinjaman_id: bentuk.input.id,
@@ -1539,9 +1575,54 @@ export function registerIpc(deps: IpcDeps): void {
           pesanValidasi(hasil.errors) ||
           pesanValidasi(hasil.peringatan) ||
           'Jadwal sisa pinjaman gagal dikoreksi.';
-        return fail(pesan);
+        return fail(pesan, false, hasil.perluKonfirmasi === true);
       }
       return ok({ pinjaman: hasil.pinjaman });
+    } catch (e) {
+      return fail(pesanError(e, GAGAL_PINJAMAN));
+    }
+  });
+
+  // T-PJ11: angka baca-saja untuk modal koreksi header pinjaman BERJALAN.
+  // Handler ini tidak menulis apa pun; status 2050 dihitung dengan rumus
+  // rekonsiliasi yang sama agar surplus tidak disebut "cocok".
+  daftarkan('pinjaman:info-koreksi-header', (_e, input: unknown) => {
+    try {
+      const k = perluBuka();
+      if (k) return fail(k);
+      const bentuk = validasiBentukInfoHapusPinjaman(input);
+      if (!bentuk.ok) return fail(bentuk.error);
+      const info = infoKoreksiHeaderPinjaman(deps.db(), bentuk.input.id);
+      if (!info) return fail('Pinjaman tidak ditemukan.');
+      return ok(info);
+    } catch (e) {
+      return fail(pesanError(e, GAGAL_PINJAMAN));
+    }
+  });
+
+  // T-PJ11: koreksi sisa_pokok_awal/kreditur/catatan pinjaman BERJALAN yang
+  // sudah punya pembayaran. Guard lengkap (baris terkunci, total jadwal,
+  // outstanding, periode tertutup) ada di DB layer; tidak ada jurnal baru.
+  daftarkan('pinjaman:koreksi-header', (_e, input: unknown) => {
+    try {
+      const k = perluBuka();
+      if (k) return fail(k);
+      const bentuk = validasiBentukKoreksiHeaderPinjaman(input);
+      if (!bentuk.ok) return fail(bentuk.error);
+      const hasil = koreksiHeaderPinjamanBerjalan(deps.db(), bentuk.input);
+      if (!hasil.tersimpan || !hasil.pinjaman) {
+        const pesan =
+          pesanValidasi(hasil.errors) ||
+          pesanValidasi(hasil.peringatan) ||
+          'Header pinjaman gagal dikoreksi.';
+        return fail(pesan, false, hasil.perluKonfirmasi === true);
+      }
+      return ok({
+        pinjaman: hasil.pinjaman,
+        ringkasan: hasil.ringkasan,
+        perluKoreksi2050: hasil.perluKoreksi2050 === true,
+        peringatan: hasil.peringatan,
+      });
     } catch (e) {
       return fail(pesanError(e, GAGAL_PINJAMAN));
     }

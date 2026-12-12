@@ -302,9 +302,14 @@ boleh dengan alasan.
 Sebelum mengunci periode, aplikasi menjalankan audit integritas. **Semua
 temuan integritas memblokir kunci periode, kecuali `SNAPSHOT_TUTUP_BERUBAH`**
 yang hanya peringatan kontrol (non-blok) agar kunci ulang yang dikonfirmasi
-tetap bisa mencatat versi snapshot baru, dan `PINJAMAN_OUTSTANDING_NOL_ANGSURAN_BELUM_LUNAS`
-yang juga kontrol non-blok (kondisi aneh tetapi tidak merusak GL). Daftar kode
-dan tindakannya ada di §14.
+tetap bisa mencatat versi snapshot baru, `PINJAMAN_OUTSTANDING_NOL_ANGSURAN_BELUM_LUNAS`
+yang juga kontrol non-blok (kondisi aneh tetapi tidak merusak GL), dan
+`PINJAMAN_HAPUS_SALDO_AWAL_BELUM_DIKOREKSI` (sisa 2050 setelah hapus pinjaman
+berjalan; bisa berasal dari utang non-LPD sehingga wajib diperiksa). Sejak
+T-PJ14, `PINJAMAN_AKUN_BUNGA_DENDA` (pinjaman lama memakai 5050 sebagai akun
+bunga) juga kontrol non-blok. Sejak T-PJ16, `PINJAMAN_JADWAL_TIDAK_SESUAI`
+(jadwal rencana tidak selaras dengan sisa pokok awal/tenor atau kosong) juga
+kontrol non-blok karena jadwal bukan GL. Daftar kode dan tindakannya ada di §14.
 
 Kunci periode **tidak membuat jurnal penutup** dan tidak memindahkan saldo
 PENDAPATAN/BEBAN ke akun ekuitas. Jangan membuat jurnal penutup manual: sistem
@@ -338,6 +343,7 @@ Buka **Pengaturan → Riwayat Audit**.
 - Aksi penting yang harus muncul: pembuatan jurnal, `REVERSAL`,
   `KOREKSI-ISI-ULANG`, `KOREKSI-SALDO-AWAL`, `TUTUP`/`TUTUP-ULANG`,
   `SALDO-AWAL`, `PANJAR`/`PANJAR-BATAL`, `PINJAMAN-JADWAL-KOREKSI`,
+  `PINJAMAN-KOREKSI-HEADER`, `PINJAMAN-PERIODE-TERTUTUP`,
   `BACKUP`/`RESTORE`, dan perubahan `PENGATURAN`.
 - Audit tidak pernah menyimpan PIN, salt, atau hash PIN.
 
@@ -358,6 +364,105 @@ Periksa bahwa:
 Baris yang sudah pernah menerima pembayaran (termasuk pembayaran yang
 dibatalkan) harus tetap ada dengan `id` yang sama di kedua snapshot. Bila tidak,
 itu bukan koreksi rencana yang sah dan perlu diperiksa lebih lanjut.
+
+**Cara membaca status pinjaman versus status angsuran.** Status pinjaman
+diturunkan dari seluruh angsuran, bukan hanya outstanding pokok:
+
+- **Lunas** hanya bila `outstanding` pokok 0 **dan** semua baris jadwal
+  berstatus LUNAS (atau pinjaman tidak punya baris jadwal).
+- **Aktif** bila masih ada kewajiban, termasuk pinjaman dengan pokok 0 tetapi
+  bunga yang belum dibayar. Kondisi ini sah dan ditampilkan dengan anotasi
+  **Pokok lunas, bunga belum**; jangan menganggapnya Lunas hanya dari
+  `outstanding` 0.
+- **Dibatalkan** bila pencairan sudah dibatalkan; pinjaman ini tidak dihitung
+  di dashboard, filter Aktif, maupun **Perlu dibayar**.
+
+Status per baris tetap milik `pinjaman_angsuran`: **BELUM**/**SEBAGIAN** berarti
+masih ada sisa pokok atau bunga pada baris itu, sedangkan **LUNAS** berarti
+seluruh pokok dan bunga baris sudah dibayar. Dashboard memakai sumber yang sama
+dengan **Perlu dibayar** (status angsuran), sehingga tunggakan bunga tidak lagi
+tampil sebagai “sisa Rp 0”.
+
+**Cara memeriksa saldo awal periode Kartu Utang.** Saldo awal periode tidak
+boleh mendahului `tanggal_mulai` pinjaman:
+
+- Periode yang berakhir sebelum `tanggal_mulai` harus menampilkan saldo awal,
+  saldo akhir, pencairan, dan seluruh mutasi **0** (empty state), bukan sisa
+  pokok penuh.
+- Pinjaman **PENCAIRAN** menampilkan kolom pencairan pada bulan `tanggal_mulai`;
+  saldo awal bulan itu 0 dan saldo akhir = pencairan − pokok bulan tersebut.
+- Pinjaman **BERJALAN** menampilkan **saldo awal tercatat** (snapshot
+  `sisa_pokok_awal`) pada bulan `tanggal_mulai` dengan catatan “bukan arus
+  kas”. Snapshot itu tidak boleh diperlakukan sebagai pembayaran, kas keluar,
+  atau arus kas.
+- Bulan berikutnya harus berantai: saldo awal bulan = saldo akhir bulan
+  sebelumnya. Bila periode dimulai setelah `tanggal_mulai`, saldo awal
+  diturunkan dari snapshot dan Kartu Utang memberi catatan asal saldo.
+  Total pokok/bunga/denda/kas keluar dan outstanding seluruh riwayat tidak
+  berubah karena penyesuaian tampilan ini. Cetak/PDF harus menunjukkan angka
+  yang sama dengan layar.
+
+**Cara membaca `PINJAMAN-KOREKSI-HEADER <id>`.** Aksi ini menandai koreksi
+**header** pinjaman BERJALAN: `sisa_pokok_awal`, `kreditur`, dan/atau `catatan`.
+`pokok_awal` dan `tanggal_mulai` tidak diubah. `data_lama_json` memuat
+`header` (kreditur, catatan, pokok awal, sisa pokok awal, tanggal mulai,
+tenor), `jadwal` sebelum koreksi, `outstanding` lama, `gl_2050`, dan
+`saldo_awal_2050`. `data_baru_json` memuat snapshot yang sama sesudah koreksi
+ditambah `outstanding_pinjaman`, `selisih`, dan `perlu_koreksi_2050`. Periksa:
+
+- total pokok seluruh baris `jadwal` sesudah koreksi = `header.sisa_pokok_awal`
+  baru;
+- `pokok_awal` dan `tanggal_mulai` tetap sama di kedua snapshot;
+- baris yang punya `pinjaman_bayar` (termasuk yang dibatalkan) tetap ada dengan
+  `id` yang sama; tidak ada baris terkunci yang hilang/diganti;
+- `gl_2050` sama sebelum/sesudah koreksi — header tidak membuat jurnal baru;
+- `selisih` adalah `gl_2050 − outstanding_pinjaman`. Bila tidak 0,
+  `perlu_koreksi_2050` bernilai `true`; kelebihan/kekurangan 2050 harus
+  diselesaikan lewat **Wizard Koreksi Saldo Awal**, bukan dengan mengedit
+  jurnal. Jangan menyatakan “cocok” hanya karena GL 2050 lebih besar.
+
+**Cara membaca `PINJAMAN-HAPUS <id>`.** Aksi ini menandai hard delete pinjaman
+mode BERJALAN yang belum tersentuh pembayaran/jurnal. Snapshot di
+`data_lama_json` memuat `pinjaman`, seluruh `angsuran`, `pembayaran`,
+`konfirmasiSaldoAwal`, `saldoAwal2050SaatHapus`, `sisaPokokAwal`, dan
+`gl2050SaatHapus`; `data_baru_json` berisi `{ "dihapus": true }`. Periksa:
+
+- `sisaPokokAwal` sama dengan `pinjaman.sisa_pokok_awal` dan nilai
+  `saldoAwal2050SaatHapus`/`gl2050SaatHapus` konsisten dengan Neraca saat itu;
+- `konfirmasiSaldoAwal` bernilai `true` bila saldo pembukaan masih berisi —
+  tanpa konfirmasi, penghapusan seharusnya ditolak;
+- tidak ada jurnal baru bertanggal sama: hard delete **tidak** membuat jurnal
+  dan **tidak** mengurangi GL/Saldo Awal 2050.
+
+Setelah hapus, audit integritas memunculkan
+`PINJAMAN_HAPUS_SALDO_AWAL_BELUM_DIKOREKSI` selama 2050 masih melebihi
+outstanding pinjaman minimal sebesar nilai yang dihapus. Temuan ini non-blok,
+tetapi berarti 2050 perlu penjelasan: koreksi Saldo Awal bila pinjaman tidak
+pernah ada, atau catat pinjaman pengganti. Kelebihan 2050 juga dapat berasal
+dari utang non-LPD, jadi cocokkan dengan daftar utang sebelum menyimpulkan.
+
+**Cara membaca `PINJAMAN-PERIODE-TERTUTUP <id>`.** Aksi ini menandai override
+operator untuk aksi **subledger** pinjaman yang tidak membuat jurnal — mencatat
+pinjaman BERJALAN, koreksi jadwal sisa, koreksi header, atau hapus pinjaman
+berjalan — padahal
+tanggal acuannya berada di tahun yang sudah ditutup. Kolom alasan berisi alasan
+koreksi periode tertutup (minimal 5 karakter). `data_lama_json` memuat `aksi`,
+`tahun_acuan`, `tanggal_acuan`, `tanggal_mulai`, dan `nilai_lama` (null untuk
+pinjaman baru); `data_baru_json` memuat `nilai_baru`. Periksa bahwa:
+
+- tahun dan tanggal acuan memang berada di tahun tertutup;
+- alasan cukup spesifik dan bukan sekadar "koreksi";
+- tidak ada jurnal atau GL baru dari aksi ini — memang hanya subledger pinjaman
+  yang berubah;
+- `tanggal_mulai` pinjaman **tidak dimundurkan/dimajukan** hanya untuk
+  menghindari guard. Tanggal palsu merusak jadwal dan Kartu Utang.
+
+Audit integritas meringkas override terakhir per tahun sebagai
+`PINJAMAN_PERIODE_TERTUTUP_OVERRIDE` (non-blok). Temuan ini bukan kesalahan
+otomatis; fungsinya agar pemeriksa membuka audit override dan memastikan
+alasannya sah. Laporan pinjaman periode tertutup **tidak** beku, jadi jangan
+menganggap angka lama bisa direproduksi persis hanya karena periode sudah
+dikunci.
 
 Gunakan audit untuk menjawab: siapa/apa yang berubah, kapan, dan dengan alasan
 apa. Audit tidak boleh dihapus dari UI.
@@ -435,9 +540,12 @@ dan README bagian **Runbook singkat**.
 
 Audit integritas membaca DB tanpa mengubah apa pun. Temuannya muncul di pratinjau
 kunci periode dan dapat diperiksa sebelum laporan ditandatangani. **Semua kode
-di bawah memblokir kunci periode, kecuali `SNAPSHOT_TUTUP_BERUBAH` dan
-`PINJAMAN_OUTSTANDING_NOL_ANGSURAN_BELUM_LUNAS`** yang merupakan kontrol
-non-blok.
+di bawah memblokir kunci periode, kecuali `SNAPSHOT_TUTUP_BERUBAH`,
+`PINJAMAN_OUTSTANDING_NOL_ANGSURAN_BELUM_LUNAS`,
+`PINJAMAN_HAPUS_SALDO_AWAL_BELUM_DIKOREKSI`, dan
+`PINJAMAN_PERIODE_TERTUTUP_OVERRIDE`, serta
+`PINJAMAN_AKUN_BUNGA_DENDA`, dan `PINJAMAN_JADWAL_TIDAK_SESUAI`** yang
+merupakan kontrol non-blok.
 
 | Kode | Arti | Tindakan | Blokir? |
 |---|---|---|---|
@@ -449,12 +557,20 @@ non-blok.
 | `SALDO_AWAL_MEMUAT_LABA_RUGI` | Jurnal pembukaan (atau pengganti) memuat akun PENDAPATAN/BEBAN. Saldo awal hanya boleh AKTIVA, KEWAJIBAN, dan EKUITAS. | Perbaiki lewat **Wizard Koreksi Saldo Awal**; akun P&L sebelum cut-over harus tercermin di ekuitas/modal awal, bukan di jurnal pembukaan. | Ya |
 | `SNAPSHOT_TUTUP_BERUBAH` | Snapshot kunci periode versi terbaru berbeda dari angka/hash jurnal live. Penyebab sah: koreksi setelah kunci periode. Bisa juga data rusak. Snapshot tidak diubah otomatis. | Periksa rincian perbedaan dan audit koreksi setelah kunci periode. Bila memang ada koreksi sah, lakukan **KUNCI ULANG** yang dikonfirmasi agar versi snapshot baru tercatat; jangan mengedit snapshot. | **Tidak** (kontrol) |
 | `PINJAMAN_OUTSTANDING_NOL_ANGSURAN_BELUM_LUNAS` | Outstanding pinjaman sudah 0 tetapi masih ada angsuran berstatus BELUM/SEBAGIAN. Hanya mungkin lewat pembayaran pelunasan tanpa `angsuran_id` (skema mengizinkan, tetapi tidak diekspos UI/IPC) atau cicilan yang tidak pernah dilengkapi; akses pustaka/SQL langsung. Rekonsiliasi GL 2050 vs jadwal tetap cocok, jadi kondisi ini tidak merusak GL tetapi tampak kontradiktif di layar. | Periksa daftar pembayaran pinjaman yang disebut temuan: bila pelunasan memang sah, catat penjelasannya; bila salah taut/cicilan menggantung, perbaiki lewat modul pinjaman (tautkan pembayaran ke angsuran atau buat jurnal balik lewat pintu resmi). Aplikasi tidak mengoreksi otomatis. | **Tidak** (kontrol) |
+| `PINJAMAN_HAPUS_SALDO_AWAL_BELUM_DIKOREKSI` | Ada audit `PINJAMAN-HAPUS` untuk pinjaman BERJALAN, dan kredit neto 2050 Buku Besar masih melebihi outstanding seluruh pinjaman minimal sebesar sisa pokok yang dihapus. Hard delete tidak mengurangi Saldo Awal/GL 2050, sehingga kewajiban bisa terlihat “hilang” dari daftar pinjaman tetapi masih ada di Neraca. Kelebihan 2050 juga bisa berasal dari utang non-LPD, jadi ini peringatan periksa, bukan vonis. | Buka audit `PINJAMAN-HAPUS` dan bandingkan `sisaPokokAwal`, `saldoAwal2050SaatHapus`, serta `gl2050SaatHapus`. Bila pinjaman memang tidak pernah ada, koreksi lewat **Wizard Koreksi Saldo Awal**; bila diganti, catat pinjaman pengganti. Jangan mengedit/menghapus jurnal atau audit. | **Tidak** (kontrol) |
+| `PINJAMAN_PERIODE_TERTUTUP_OVERRIDE` | Ada audit `PINJAMAN-PERIODE-TERTUTUP` untuk aksi subledger pinjaman di tahun tertutup. Jurnal dan GL tidak berubah, tetapi laporan pinjaman (Kartu Utang, outstanding per periode, atribusi 2050) dapat berubah. Override memang diizinkan dengan alasan + audit; temuan ini memastikan pemeriksa membacanya. | Buka audit `PINJAMAN-PERIODE-TERTUTUP` tahun yang disebut, periksa `aksi`, `tanggal_acuan`, `tanggal_mulai`, nilai lama/baru, dan alasan. Pastikan `tanggal_mulai` tidak dipalsukan untuk menghindari guard. Jangan mengedit/menghapus audit. | **Tidak** (kontrol) |
+| `PINJAMAN_AKUN_BUNGA_DENDA` | Pinjaman lama memakai `5050 BIAYA LAIN-LAIN` sebagai `akun_bunga`, padahal 5050 adalah akun default **denda** pembayaran pinjaman. Karena klasifikasi pembayaran memprioritaskan akun bunga, debit denda 5050 dapat dihitung sebagai bunga sehingga angsuran tampak LUNAS padahal bunga belum dibayar. Data tidak diubah otomatis karena jurnal lama tetap memakai 5050. | Ganti akun bunga pinjaman lewat **Koreksi header pinjaman** ke `5063 BEBAN BUNGA PINJAMAN` (atau akun BEBAN aktif lain) dengan alasan; perubahan tercatat di audit `PINJAMAN-KOREKSI-HEADER` dan tidak membuat jurnal. Pembayaran lama tetap memakai akun lama; bila perlu reklasifikasi, lakukan manual lewat pintu resmi. Periksa juga pembayaran yang sudah terlanjur terbaca sebagai bunga/denda. | **Tidak** (kontrol) |
+| `PINJAMAN_JADWAL_TIDAK_SESUAI` | Rencana jadwal pinjaman tidak konsisten: total pokok seluruh baris tidak sama dengan `sisa_pokok_awal`, `tenor_bulan` tidak sama dengan jumlah baris jadwal, atau pinjaman aktif (bukan DIBATALKAN) belum punya baris jadwal. Jadwal adalah rencana, bukan jurnal/GL, jadi temuan ini tidak merusak saldo; tetapi outstanding dan laporan jadwal bisa membingungkan. | Buka **Koreksi jadwal** pinjaman yang disebut, periksa total pokok vs `sisa_pokok_awal`, tenor, dan baris yang kosong. Jangan memperbaiki dengan mengubah jurnal, `pinjaman_bayar`, atau SQL langsung. Setelah jadwal diperbaiki lewat pintu resmi (audit `PINJAMAN-JADWAL-KOREKSI`), jalankan ulang audit. | **Tidak** (kontrol) |
 | `PANJAR_OPENING_TIDAK_LENGKAP` | Panjar `sumber = 'SALDO_AWAL'` tidak lengkap: `jurnal_open_id` kosong/tidak ditemukan, menunjuk jurnal yang bukan `OPENING`/`OPENING_REPLACEMENT`, total panjar OPEN melebihi debit neto `1040` jurnal pembukaan, penunjuk pembukaan aktif tidak sah, atau panjar OPEN menunjuk jurnal yang bukan pembukaan aktif saat ini (pembukaan lama sudah dibalik/digantikan koreksi saldo awal — bisa terjadi meski saldo GL `1040` masih cocok). | Periksa dokumen panjar dan jurnal pembukaan. Bila jurnal pembukaan sudah dikoreksi, perbarui penunjuk dokumen representasi agar menunjuk pembukaan aktif lewat **Wizard Koreksi Saldo Awal**; bila belum ada realisasi, pembatalan khusus panjar saldo awal menghapus dokumen tanpa jurnal balik. Close panjar dengan pointer basi juga ditolak sampai penunjuk diperbarui. Jangan membuat jurnal serah kedua untuk 1040 yang sudah ada. | Ya |
 
 Catatan:
 
 - Temuan kontrol (`SNAPSHOT_TUTUP_BERUBAH`,
-  `PINJAMAN_OUTSTANDING_NOL_ANGSURAN_BELUM_LUNAS`) **tidak memblokir**
+  `PINJAMAN_OUTSTANDING_NOL_ANGSURAN_BELUM_LUNAS`,
+  `PINJAMAN_HAPUS_SALDO_AWAL_BELUM_DIKOREKSI`,
+  `PINJAMAN_PERIODE_TERTUTUP_OVERRIDE`,
+  `PINJAMAN_AKUN_BUNGA_DENDA`,
+  `PINJAMAN_JADWAL_TIDAK_SESUAI`) **tidak memblokir**
   **KUNCI ULANG** yang sudah dikonfirmasi, tetapi tetap harus ditampilkan dan
   diperiksa. Temuan lain memblokir kunci periode **dan** kunci ulang sampai
   data diperbaiki.

@@ -192,4 +192,33 @@ describe('UI-PJ06 — akhir bulan dan angsuran perlu dibayar', () => {
       ),
     ).toBeNull();
   });
+
+  it('T-PJ12: pinjaman lunas penuh tidak muncul di Perlu dibayar', () => {
+    const lunas = pinjaman({
+      id: 'p-lunas',
+      outstanding: 0,
+      angsuran: [
+        angsuran(1, '2026-02-01', { status: 'LUNAS', dibayar: true }),
+        angsuran(2, '2026-02-10', { status: 'LUNAS', dibayar: true }),
+      ],
+    });
+    const pokokLunasBungaBelum = pinjaman({
+      id: 'p-bunga',
+      outstanding: 0,
+      angsuran: [
+        angsuran(1, '2026-02-05', {
+          status: 'SEBAGIAN',
+          sisa_pokok: 0,
+          sisa_bunga: 100_000,
+        }),
+      ],
+    });
+
+    const hasil = ringkasanPinjaman([lunas, pokokLunasBungaBelum], SEKARANG);
+    expect(hasil.jumlahPinjamanAktif).toBe(1);
+    expect(hasil.pinjamanAktif.map((p) => p.id)).toEqual(['p-bunga']);
+    expect(hasil.perluDibayar.map((b) => b.pinjaman.id)).toEqual(['p-bunga']);
+    expect(hasil.perluDibayar[0]!.sisaPokok).toBe(0);
+    expect(hasil.perluDibayar[0]!.sisaBunga).toBe(100_000);
+  });
 });

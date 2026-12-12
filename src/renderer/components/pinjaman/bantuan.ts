@@ -1,9 +1,18 @@
 import type { BarisJadwalAngsuran } from '../../../core/pinjamanAngsuran.js';
 import type { Pinjaman, PinjamanAngsuran, PinjamanBayar } from '../../../core/types.js';
 import type { ModePinjamanApi } from '../../lib/api.js';
+import type { Coa } from '../../../db/coa.js';
+import {
+  AKUN_BUNGA_PINJAMAN,
+  AKUN_DENDA_PINJAMAN,
+} from '../../../db/coa.js';
 import { tanggalKalenderValid } from '../../../core/posting.js';
 import { tambahBulanUtc } from '../../../core/pinjamanAngsuran.js';
 import { sisaAngsuran } from '../../../core/pinjamanRingkasan.js';
+import {
+  statusPinjaman,
+  type StatusPinjaman,
+} from '../../../core/pinjamanStatus.js';
 import { formatRp } from '../../../utils/format.js';
 import { tanggalLokal } from '../../../utils/tanggal.js';
 
@@ -11,7 +20,38 @@ import { tanggalLokal } from '../../../utils/tanggal.js';
 // memakai satu sumber yang sama; ekspor lama dipertahankan untuk pemanggil.
 export { sisaAngsuran };
 
+// T-PJ12: status pinjaman juga tinggal di core; diekspor ulang di sini agar
+// pemanggil lama (detail/daftar/test) tetap memakai jalur import yang sama.
+export { statusPinjaman };
+export type { StatusPinjaman };
+
 export type BarisJadwal = BarisJadwalAngsuran;
+
+/** T-PJ14: akun bunga default yang ditawarkan form pinjaman. */
+export const AKUN_BUNGA_PINJAMAN_UI = AKUN_BUNGA_PINJAMAN;
+
+/** T-PJ14: akun denda 5050 yang harus dikeluarkan dari pilihan akun bunga. */
+export const AKUN_DENDA_PINJAMAN_UI = AKUN_DENDA_PINJAMAN;
+
+/**
+ * T-PJ14: 5050 BIAYA LAIN-LAIN dipakai untuk denda pinjaman, jadi tidak boleh
+ * ditawarkan sebagai akun bunga. Bila akun ini satu-satunya BEBAN aktif, daftar
+ * menjadi kosong dan form wajib meminta operator memilih/menambah akun lain.
+ */
+export const PESAN_AKUN_BUNGA_DENDA_UI =
+  `Akun ${AKUN_DENDA_PINJAMAN} BIAYA LAIN-LAIN dipakai untuk denda pinjaman ` +
+  `dan tidak dapat dipilih sebagai akun bunga. Pilih akun bunga lain, mis. ` +
+  `${AKUN_BUNGA_PINJAMAN} BEBAN BUNGA PINJAMAN.`;
+
+/** Daftar akun bunga form: BEBAN aktif, tanpa 5050 (akun denda). */
+export function daftarAkunBunga(coa: readonly Coa[]): Coa[] {
+  return coa.filter(
+    (c) =>
+      c.tipe === 'BEBAN' &&
+      c.aktif !== false &&
+      c.kode !== AKUN_DENDA_PINJAMAN,
+  );
+}
 
 export function barisBaru(ke: number, tanggal = ''): BarisJadwal {
   return { ke, jatuh_tempo: tanggal, pokok: 0, bunga: 0, catatan: '' };
@@ -111,6 +151,8 @@ export function alasanLangkahData(f: {
   if (f.mode === 'PENCAIRAN' && !f.akunKas)
     return 'Akun kas penerima pinjaman wajib dipilih.';
   if (!f.akunBunga) return 'Akun bunga pinjaman wajib dipilih.';
+  if (f.akunBunga === AKUN_DENDA_PINJAMAN)
+    return PESAN_AKUN_BUNGA_DENDA_UI;
   if (
     tenorTeks !== '' &&
     (!Number.isSafeInteger(tenorAngka) || tenorAngka <= 0)
@@ -254,6 +296,26 @@ export function bolehKoreksiJadwalSisa(
 }
 
 /**
+ * T-PJ11 — kelayakan tombol **Koreksi header**.
+ *
+ * Hanya untuk pinjaman BERJALAN (tanpa jurnal pencairan) yang masih AKTIF dan
+ * detail pembayarannya sudah termuat. Pembayaran aktif tanpa `angsuran_id`
+ * membuat alokasi header tidak dapat dipastikan, jadi tombol tidak ditampilkan;
+ * backend tetap menolaknya sebagai jaring pengaman.
+ */
+export function bolehKoreksiHeaderPinjaman(
+  pinjaman: Pinjaman,
+  pembayaran: PinjamanBayar[] | undefined,
+): boolean {
+  if (pinjamanDibatalkan(pinjaman)) return false;
+  if (pinjaman.jurnal_pencairan_id) return false;
+  if (pembayaran === undefined) return false;
+  if (pembayaran.some((p) => !p.dibatalkan && p.angsuran_id === null))
+    return false;
+  return true;
+}
+
+/**
  * Generator bantuan tabel koreksi: bagi sisa pokok rata ke Rupiah penuh, sisa
  * pembulatan di baris terakhir. Jatuh tempo baris pertama = tanggal yang
  * dipilih operator (bukan `tanggal_mulai` pinjaman), lalu maju satu bulan per
@@ -352,23 +414,38 @@ export function validasiJadwalKoreksi(f: {
   return null;
 }
 
-/** UI-PJ07 — filter status daftar pinjaman. */
-export type FilterStatusPinjaman = 'aktif' | 'semua' | 'dibatalkan';
+/**
+ * T-PJ17: jumlah baris total setelah koreksi jadwal = baris terkunci + baris
+ * pengganti. Jangan memakai nomor `ke` terakhir baris terkunci: nomor `ke`
+ * pada data lama bisa tidak kontigu, sehingga `max(ke) + jumlah baris baru`
+ * melebih-lebihkan jumlah baris yang benar-benar tersimpan.
+ */
+export function jumlahBarisKoreksi(
+  terkunci: readonly PinjamanAngsuran[],
+  jadwal: readonly BarisJadwal[],
+): number {
+  return terkunci.length + jadwal.length;
+}
+
+/** UI-PJ07 — filter status daftar pinjaman (T-PJ12: tambah Lunas). */
+export type FilterStatusPinjaman = 'aktif' | 'lunas' | 'semua' | 'dibatalkan';
 
 export const PILIHAN_FILTER_PINJAMAN: readonly {
   id: FilterStatusPinjaman;
   label: string;
 }[] = [
   { id: 'aktif', label: 'Aktif' },
+  { id: 'lunas', label: 'Lunas' },
   { id: 'semua', label: 'Semua' },
   { id: 'dibatalkan', label: 'Dibatalkan' },
 ];
 
 /**
  * UI-PJ07 — logika murni filter daftar: status + pencarian kreditur.
- * "Aktif" berarti belum dibatalkan (pinjaman lunas tetap tampil sampai
- * operator memilih filter lain); pencarian tidak membedakan huruf besar/kecil
- * dan mengabaikan spasi tepi.
+ * T-PJ12: setiap pilihan memakai definisi `statusPinjaman` yang sama dengan
+ * badge detail, sehingga "Aktif" tidak lagi memuat pinjaman Lunas dan
+ * pinjaman pokok-lunas-bunga-belum tetap tampil sebagai Aktif. Pencarian tidak
+ * membedakan huruf besar/kecil dan mengabaikan spasi tepi.
  */
 export function filterDaftarPinjaman(
   list: Pinjaman[],
@@ -377,19 +454,23 @@ export function filterDaftarPinjaman(
 ): Pinjaman[] {
   const kueri = cari.trim().toLowerCase();
   return list.filter((p) => {
-    if (filter === 'aktif' && pinjamanDibatalkan(p)) return false;
-    if (filter === 'dibatalkan' && !pinjamanDibatalkan(p)) return false;
+    const status = statusPinjaman(p).status;
+    if (filter === 'aktif' && status !== 'Aktif') return false;
+    if (filter === 'lunas' && status !== 'Lunas') return false;
+    if (filter === 'dibatalkan' && status !== 'Dibatalkan') return false;
     if (!kueri) return true;
     return p.kreditur.toLowerCase().includes(kueri);
   });
 }
 
 /** UI-PJ07 — status yang dibaca operator di header detail. */
-export type StatusPinjamanTampil = 'Aktif' | 'Dibatalkan' | 'Lunas';
+export type StatusPinjamanTampil = StatusPinjaman;
+
+/** T-PJ12: label tunggal untuk pinjaman yang pokoknya lunas, bunga belum. */
+export const ANOTASI_POKOK_LUNAS_BUNGA_BELUM = 'Pokok lunas, bunga belum';
 
 export function statusPinjamanTampil(p: Pinjaman): StatusPinjamanTampil {
-  if (pinjamanDibatalkan(p)) return 'Dibatalkan';
-  return (p.outstanding ?? p.sisa_pokok_awal) === 0 ? 'Lunas' : 'Aktif';
+  return statusPinjaman(p).status;
 }
 
 /** Label status angsuran untuk operator; enum mentah tidak ditampilkan. */
