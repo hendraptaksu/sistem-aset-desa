@@ -89,7 +89,7 @@ jobs:
           name: windows-installer
           path: |
             dist/*.exe
-            dist/*.yml
+            dist/latest.yml
             dist/*.blockmap
           if-no-files-found: error
 
@@ -99,7 +99,8 @@ jobs:
         with:
           # latest.yml + blockmap WAJIB ikut: dipakai electron-updater untuk
           # mendeteksi versi dan unduhan diferensial di aplikasi pengguna.
+          # Jangan pakai dist/*.yml: itu ikut membawa builder-debug.yml.
           files: |
             dist/*.exe
-            dist/*.yml
+            dist/latest.yml
             dist/*.blockmap
