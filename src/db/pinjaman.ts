@@ -50,6 +50,8 @@ import { catatAudit, getAkun, getJurnalDetail, listAkun } from './repository.js'
 import { formatRp } from '../utils/format.js';
 import { tanggalLokal } from '../utils/tanggal.js';
 import { ringkasanAngsuran } from '../core/pinjamanAngsuran.js';
+import { sisaAngsuran } from '../core/pinjamanRingkasan.js';
+import { statusPinjaman } from '../core/pinjamanStatus.js';
 import { postingReversalTertaut } from './reversal.js';
 import {
   hitungMutasiPinjaman,
@@ -1130,15 +1132,20 @@ export type AngsuranLewatDashboard = {
   ke: number;
   jatuh_tempo: string;
   pokok: number;
-  /** Sisa pokok angsuran turunan; sama dengan `pokok` bila belum dibayar. */
-  sisa_pokok?: number;
+  /** Sisa pokok angsuran turunan; 0 bila pokok baris sudah dibayar. */
+  sisa_pokok: number;
+  /** Sisa bunga angsuran turunan; bisa > 0 walau sisa pokok 0 (T-PJ12). */
+  sisa_bunga: number;
 };
 
 /** Ringkasan pinjaman LPD untuk kartu dashboard (T-PJ06). */
 export type RingkasanPinjamanDashboard = {
-  /** Jumlah pinjaman berstatus AKTIF; DIBATALKAN tidak dihitung. */
+  /**
+   * Jumlah pinjaman berstatus Aktif menurut `statusPinjaman`: DIBATALKAN dan
+   * Lunas tidak dihitung, sedangkan pokok 0 + bunga belum tetap dihitung.
+   */
   jumlah_aktif: number;
-  /** Total outstanding pinjaman aktif (turunan, bukan angka tersimpan). */
+  /** Total outstanding pinjaman yang masih punya kewajiban (status Aktif). */
   outstanding: number;
   /** Angsuran aktif dengan jatuh tempo < `sekarang` dan status belum LUNAS. */
   angsuran_lewat: AngsuranLewatDashboard[];
@@ -1146,24 +1153,27 @@ export type RingkasanPinjamanDashboard = {
 };
 
 /**
- * Adapter DB untuk kartu dashboard pinjaman LPD (T-PJ06).
+ * Adapter DB untuk kartu dashboard pinjaman LPD (T-PJ06, T-PJ12).
  *
  * Tidak menyimpan angka baru: seluruh nominal dibaca dari `listPinjaman` yang
- * sudah menurunkan outstanding/status dari jurnal. Pinjaman DIBATALKAN tidak
- * dihitung sama sekali (pinjaman maupun angsurannya). Jatuh tempo yang sama
- * dengan `sekarang` belum dianggap lewat. Urutan stabil: tanggal, kreditur,
- * lalu nomor angsuran.
+ * sudah menurunkan outstanding/status dari jurnal. Pinjaman DIBATALKAN dan
+ * Lunas tidak dihitung sama sekali (pinjaman maupun angsurannya). Jatuh tempo
+ * yang sama dengan `sekarang` belum dianggap lewat. Urutan stabil: tanggal,
+ * kreditur, lalu nomor angsuran.
  */
 export function ringkasanPinjamanDashboard(
   db: Database.Database,
   opsi: { sekarang?: string } = {},
 ): RingkasanPinjamanDashboard {
   const sekarang = teks(opsi.sekarang) || tanggalLokal();
-  const aktif = listPinjaman(db).filter((p) => p.status !== 'DIBATALKAN');
+  const aktif = listPinjaman(db).filter(
+    (p) => statusPinjaman(p).status === 'Aktif',
+  );
   const angsuranLewat: AngsuranLewatDashboard[] = [];
   for (const pinjaman of aktif) {
     for (const angsuran of pinjaman.angsuran ?? []) {
-      if (angsuran.status === 'LUNAS') continue;
+      const sisa = sisaAngsuran(angsuran);
+      if (sisa.status === 'LUNAS') continue;
       if (angsuran.jatuh_tempo >= sekarang) continue;
       angsuranLewat.push({
         pinjaman_id: pinjaman.id,
@@ -1171,9 +1181,8 @@ export function ringkasanPinjamanDashboard(
         ke: angsuran.ke,
         jatuh_tempo: angsuran.jatuh_tempo,
         pokok: angsuran.pokok,
-        ...(angsuran.sisa_pokok !== undefined
-          ? { sisa_pokok: angsuran.sisa_pokok }
-          : {}),
+        sisa_pokok: sisa.sisaPokok,
+        sisa_bunga: sisa.sisaBunga,
       });
     }
   }

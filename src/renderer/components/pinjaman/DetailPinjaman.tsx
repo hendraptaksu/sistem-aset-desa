@@ -3,12 +3,13 @@ import { formatRp, formatTanggal } from '../../../utils/format.js';
 import { Badge, Button, Card, ErrorBox } from '../ui.js';
 import { Toast } from '../Toast.js';
 import {
+  ANOTASI_POKOK_LUNAS_BUNGA_BELUM,
   bolehKoreksiHeaderPinjaman,
   bolehKoreksiJadwalSisa,
   labelStatusAngsuran,
   pinjamanDibatalkan,
   sisaAngsuran,
-  statusPinjamanTampil,
+  statusPinjaman,
   type FormBayar,
   type TargetPembatalan,
 } from './bantuan.js';
@@ -72,7 +73,7 @@ export function DetailPinjaman({
   const daftarBayar = pembayaran ?? [];
   const pembayaranAktif = daftarBayar.filter((b) => !b.dibatalkan);
   const pinjamanBatal = p ? pinjamanDibatalkan(p) : false;
-  const status = p ? statusPinjamanTampil(p) : null;
+  const status = p ? statusPinjaman(p) : null;
   const berikutnya = jadwalTampil.find((a) => sisaAngsuran(a).status !== 'LUNAS');
   const pembayaranBelumDimuat = pembayaran === undefined;
   const bolehBatalPencairan =
@@ -133,7 +134,12 @@ export function DetailPinjaman({
                 <span className="text-xl font-semibold text-stone-900">
                   {p.kreditur}
                 </span>
-                {status && <Badge tone={TONE_STATUS[status]}>{status}</Badge>}
+                {status && <Badge tone={TONE_STATUS[status.status]}>{status.status}</Badge>}
+                {status?.pokokLunasBungaBelum && (
+                  <span className="text-helper font-semibold text-amber-800">
+                    {ANOTASI_POKOK_LUNAS_BUNGA_BELUM}
+                  </span>
+                )}
               </div>
               {p.catatan && (
                 <p className="mt-1 text-sm text-stone-600">{p.catatan}</p>

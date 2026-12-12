@@ -11,8 +11,10 @@ import {
   TextInput,
 } from '../ui.js';
 import {
+  ANOTASI_POKOK_LUNAS_BUNGA_BELUM,
   PILIHAN_FILTER_PINJAMAN,
   pinjamanDibatalkan,
+  statusPinjaman,
   type FilterStatusPinjaman,
 } from './bantuan.js';
 
@@ -151,6 +153,7 @@ export function DaftarPinjaman({
             )}
             {daftarSiap && tampil.map((p) => {
               const pinjamanBatal = pinjamanDibatalkan(p);
+              const status = statusPinjaman(p);
               return (
                 // UI-A26: pinjaman dibatalkan direduksi seluruh barisnya
                 // (pola opacity seperti tabel laporan lain); badge
@@ -166,8 +169,15 @@ export function DaftarPinjaman({
                   </td>
                   <td className="py-2 pr-3">
                     <div className="font-semibold">{p.kreditur}</div>
-                    {pinjamanBatal && (
-                      <Badge tone="red">Dibatalkan</Badge>
+                    {status.status !== 'Aktif' && (
+                      <Badge tone={status.status === 'Lunas' ? 'stone' : 'red'}>
+                        {status.status}
+                      </Badge>
+                    )}
+                    {status.pokokLunasBungaBelum && (
+                      <div className="mt-1 text-helper text-amber-800">
+                        {ANOTASI_POKOK_LUNAS_BUNGA_BELUM}
+                      </div>
                     )}
                     {p.catatan && (
                       <div className="text-helper text-stone-500">{p.catatan}</div>

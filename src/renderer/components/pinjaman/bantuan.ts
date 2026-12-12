@@ -4,12 +4,21 @@ import type { ModePinjamanApi } from '../../lib/api.js';
 import { tanggalKalenderValid } from '../../../core/posting.js';
 import { tambahBulanUtc } from '../../../core/pinjamanAngsuran.js';
 import { sisaAngsuran } from '../../../core/pinjamanRingkasan.js';
+import {
+  statusPinjaman,
+  type StatusPinjaman,
+} from '../../../core/pinjamanStatus.js';
 import { formatRp } from '../../../utils/format.js';
 import { tanggalLokal } from '../../../utils/tanggal.js';
 
 // UI-PJ06: logika sisa angsuran kini tinggal di core agar Ringkasan dan Daftar
 // memakai satu sumber yang sama; ekspor lama dipertahankan untuk pemanggil.
 export { sisaAngsuran };
+
+// T-PJ12: status pinjaman juga tinggal di core; diekspor ulang di sini agar
+// pemanggil lama (detail/daftar/test) tetap memakai jalur import yang sama.
+export { statusPinjaman };
+export type { StatusPinjaman };
 
 export type BarisJadwal = BarisJadwalAngsuran;
 
@@ -372,23 +381,25 @@ export function validasiJadwalKoreksi(f: {
   return null;
 }
 
-/** UI-PJ07 — filter status daftar pinjaman. */
-export type FilterStatusPinjaman = 'aktif' | 'semua' | 'dibatalkan';
+/** UI-PJ07 — filter status daftar pinjaman (T-PJ12: tambah Lunas). */
+export type FilterStatusPinjaman = 'aktif' | 'lunas' | 'semua' | 'dibatalkan';
 
 export const PILIHAN_FILTER_PINJAMAN: readonly {
   id: FilterStatusPinjaman;
   label: string;
 }[] = [
   { id: 'aktif', label: 'Aktif' },
+  { id: 'lunas', label: 'Lunas' },
   { id: 'semua', label: 'Semua' },
   { id: 'dibatalkan', label: 'Dibatalkan' },
 ];
 
 /**
  * UI-PJ07 — logika murni filter daftar: status + pencarian kreditur.
- * "Aktif" berarti belum dibatalkan (pinjaman lunas tetap tampil sampai
- * operator memilih filter lain); pencarian tidak membedakan huruf besar/kecil
- * dan mengabaikan spasi tepi.
+ * T-PJ12: setiap pilihan memakai definisi `statusPinjaman` yang sama dengan
+ * badge detail, sehingga "Aktif" tidak lagi memuat pinjaman Lunas dan
+ * pinjaman pokok-lunas-bunga-belum tetap tampil sebagai Aktif. Pencarian tidak
+ * membedakan huruf besar/kecil dan mengabaikan spasi tepi.
  */
 export function filterDaftarPinjaman(
   list: Pinjaman[],
@@ -397,19 +408,23 @@ export function filterDaftarPinjaman(
 ): Pinjaman[] {
   const kueri = cari.trim().toLowerCase();
   return list.filter((p) => {
-    if (filter === 'aktif' && pinjamanDibatalkan(p)) return false;
-    if (filter === 'dibatalkan' && !pinjamanDibatalkan(p)) return false;
+    const status = statusPinjaman(p).status;
+    if (filter === 'aktif' && status !== 'Aktif') return false;
+    if (filter === 'lunas' && status !== 'Lunas') return false;
+    if (filter === 'dibatalkan' && status !== 'Dibatalkan') return false;
     if (!kueri) return true;
     return p.kreditur.toLowerCase().includes(kueri);
   });
 }
 
 /** UI-PJ07 — status yang dibaca operator di header detail. */
-export type StatusPinjamanTampil = 'Aktif' | 'Dibatalkan' | 'Lunas';
+export type StatusPinjamanTampil = StatusPinjaman;
+
+/** T-PJ12: label tunggal untuk pinjaman yang pokoknya lunas, bunga belum. */
+export const ANOTASI_POKOK_LUNAS_BUNGA_BELUM = 'Pokok lunas, bunga belum';
 
 export function statusPinjamanTampil(p: Pinjaman): StatusPinjamanTampil {
-  if (pinjamanDibatalkan(p)) return 'Dibatalkan';
-  return (p.outstanding ?? p.sisa_pokok_awal) === 0 ? 'Lunas' : 'Aktif';
+  return statusPinjaman(p).status;
 }
 
 /** Label status angsuran untuk operator; enum mentah tidak ditampilkan. */

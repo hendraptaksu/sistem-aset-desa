@@ -276,13 +276,24 @@ export function KartuPinjamanDashboard({
             {ringkasan.jumlah_angsuran_lewat} angsuran lewat jatuh tempo.
           </p>
           <ul className="mt-1 list-disc space-y-1 pl-4">
-            {tampil.map((a) => (
-              <li key={`${a.pinjaman_id}:${a.ke}`}>
-                {a.kreditur} — angsuran ke-{a.ke}, jatuh tempo{' '}
-                {formatTanggal(a.jatuh_tempo)}, sisa{' '}
-                {formatRp(a.sisa_pokok ?? a.pokok)}
-              </li>
-            ))}
+            {tampil.map((a) => {
+              // T-PJ12: total sisa = pokok + bunga. Komponen ditampilkan saat
+              // ada bunga tertunggak agar pokok 0 tidak terbaca "sisa Rp 0".
+              const totalSisa = a.sisa_pokok + a.sisa_bunga;
+              return (
+                <li key={`${a.pinjaman_id}:${a.ke}`}>
+                  {a.kreditur} — angsuran ke-{a.ke}, jatuh tempo{' '}
+                  {formatTanggal(a.jatuh_tempo)}, sisa {formatRp(totalSisa)}
+                  {a.sisa_bunga > 0 && (
+                    <>
+                      {' '}
+                      (pokok {formatRp(a.sisa_pokok)}, bunga{' '}
+                      {formatRp(a.sisa_bunga)})
+                    </>
+                  )}
+                </li>
+              );
+            })}
           </ul>
           {sisaTersembunyi > 0 && (
             <p className="mt-1">…dan {sisaTersembunyi} lainnya.</p>

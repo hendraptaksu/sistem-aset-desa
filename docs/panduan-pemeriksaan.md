@@ -362,6 +362,24 @@ Baris yang sudah pernah menerima pembayaran (termasuk pembayaran yang
 dibatalkan) harus tetap ada dengan `id` yang sama di kedua snapshot. Bila tidak,
 itu bukan koreksi rencana yang sah dan perlu diperiksa lebih lanjut.
 
+**Cara membaca status pinjaman versus status angsuran.** Status pinjaman
+diturunkan dari seluruh angsuran, bukan hanya outstanding pokok:
+
+- **Lunas** hanya bila `outstanding` pokok 0 **dan** semua baris jadwal
+  berstatus LUNAS (atau pinjaman tidak punya baris jadwal).
+- **Aktif** bila masih ada kewajiban, termasuk pinjaman dengan pokok 0 tetapi
+  bunga yang belum dibayar. Kondisi ini sah dan ditampilkan dengan anotasi
+  **Pokok lunas, bunga belum**; jangan menganggapnya Lunas hanya dari
+  `outstanding` 0.
+- **Dibatalkan** bila pencairan sudah dibatalkan; pinjaman ini tidak dihitung
+  di dashboard, filter Aktif, maupun **Perlu dibayar**.
+
+Status per baris tetap milik `pinjaman_angsuran`: **BELUM**/**SEBAGIAN** berarti
+masih ada sisa pokok atau bunga pada baris itu, sedangkan **LUNAS** berarti
+seluruh pokok dan bunga baris sudah dibayar. Dashboard memakai sumber yang sama
+dengan **Perlu dibayar** (status angsuran), sehingga tunggakan bunga tidak lagi
+tampil sebagai “sisa Rp 0”.
+
 **Cara membaca `PINJAMAN-KOREKSI-HEADER <id>`.** Aksi ini menandai koreksi
 **header** pinjaman BERJALAN: `sisa_pokok_awal`, `kreditur`, dan/atau `catatan`.
 `pokok_awal` dan `tanggal_mulai` tidak diubah. `data_lama_json` memuat

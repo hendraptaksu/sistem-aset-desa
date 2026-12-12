@@ -222,6 +222,14 @@ Pinjaman LPD dipisahkan dari **rencana** dan **realisasi**:
   **BELUM**, **SEBAGIAN**, atau **LUNAS**. Angsuran yang dibayar sebagian dapat
   dilanjutkan; status **LUNAS** berarti seluruh sisa pokok dan bunga jadwal
   sudah dibayar.
+- **Status pinjaman** mengikuti seluruh angsuran, bukan hanya pokok.
+  **Aktif** berarti masih ada kewajiban pokok atau bunga; **Lunas** hanya bila
+  sisa pokok sudah 0 **dan** semua angsuran berstatus LUNAS (atau pinjaman tidak
+  punya baris jadwal); **Dibatalkan** berarti pencairannya sudah dibatalkan.
+  Bila pokok sudah lunas tetapi bunga belum, status tetap **Aktif** dan diberi
+  anotasi **Pokok lunas, bunga belum** — jangan hentikan pembayaran bunga hanya
+  karena sisa pokok 0. Pinjaman seperti ini juga tetap muncul di **Perlu
+  dibayar** dan peringatan jatuh tempo dashboard.
 - Jika pinjaman **sudah berjalan** sebelum aplikasi dipakai, isi sisa pokok
   dan jadwalnya tanpa membuat jurnal pencairan baru. Sisa pokok itu harus sudah
   masuk sebagai **kredit 2050 di Saldo Awal**. Membuat jurnal pencairan baru
@@ -239,11 +247,17 @@ halaman, di sub-tab mana pun.
   jumlah angsuran jatuh tempo bulan ini/terlewat; tabel **Perlu dibayar**
   dengan tombol **Bayar** per angsuran; serta tabel pinjaman aktif dengan
   tombol **Detail**. Ada juga CTA **Catat Pinjaman Baru** dan tautan
-  **Periksa rekonsiliasi**.
+  **Periksa rekonsiliasi**. **Perlu dibayar** memakai status angsuran: baris
+  yang masih punya sisa pokok atau bunga tetap tampil walau sisa pokok
+  pinjamannya sudah 0. **Pinjaman aktif** berarti masih punya kewajiban;
+  pinjaman **Lunas** tidak dihitung di KPI maupun tabel ini.
 - **Daftar** — tabel seluruh pinjaman beserta sisa pokok dan sumber jurnal.
-  Gunakan filter status **Aktif** (default), **Semua**, atau **Dibatalkan**
-  dan kolom pencarian kreditur. Tombol **Buka detail** membuka rincian
-  pinjaman; tombol **Kartu utang** langsung membuka laporan pinjaman itu.
+  Gunakan filter status **Aktif** (default), **Lunas**, **Semua**, atau
+  **Dibatalkan** dan kolom pencarian kreditur. **Aktif** berarti pinjaman yang
+  masih punya kewajiban (termasuk pokok lunas tetapi bunga belum); pinjaman
+  **Lunas** hanya muncul pada filter **Lunas** atau **Semua**. Tombol **Buka
+  detail** membuka rincian pinjaman; tombol **Kartu utang** langsung membuka
+  laporan pinjaman itu.
 - **Laporan** — **Kartu Utang / Mutasi Bulanan**, tabel **Jadwal vs
   Realisasi**, dan tombol cetak/PDF. Bagian ini tidak dihitung ulang saat
   sub-tab lain aktif.
@@ -284,18 +298,20 @@ ditandai **Saldo awal** dan tidak memiliki jurnal pencairan.
 
 #### Melihat daftar dan detail pinjaman
 
-1. Buka sub-tab **Daftar**. Filter status **Aktif** menyembunyikan pinjaman
-   yang dibatalkan; pilih **Semua** atau **Dibatalkan** untuk menampilkannya.
-   Kolom **Cari kreditur** menyaring daftar berdasarkan nama.
+1. Buka sub-tab **Daftar**. Filter status **Aktif** (default) menampilkan
+   pinjaman yang masih punya kewajiban dan menyembunyikan yang **Lunas** atau
+   **Dibatalkan**; pilih **Lunas**, **Semua**, atau **Dibatalkan** untuk
+   menampilkannya. Kolom **Cari kreditur** menyaring daftar berdasarkan nama.
 2. Klik **Buka detail** pada baris pinjaman. Jadwal, riwayat pembayaran, dan
    tindakan pinjaman tidak lagi terbuka sebagai baris yang memanjang; halaman
    detail menggantikan daftar.
-3. Halaman detail memuat kreditur, status (aktif/dibatalkan/lunas), tanggal
+3. Halaman detail memuat kreditur, status (aktif/lunas/dibatalkan), tanggal
    mulai, pokok awal/sisa, sumber jurnal, **Jadwal angsuran** beserta
    status/sisa per baris, **Riwayat pembayaran**, serta tindakan **Bayar
    Angsuran**, **Koreksi jadwal sisa**, **Batalkan catatan pencairan**,
    **Hapus pinjaman berjalan**, dan **Batalkan catatan pembayaran** sesuai
-   kondisinya.
+   kondisinya. Pinjaman dengan pokok lunas tetapi bunga belum tetap berstatus
+   **Aktif** dan menampilkan anotasi **Pokok lunas, bunga belum**.
 4. Klik **← Daftar Pinjaman** untuk kembali. Filter dan posisi gulir daftar
    dipertahankan. Tautan **Lihat kartu utang pinjaman ini** memindahkan ke
    sub-tab **Laporan** dengan pinjaman tersebut terpilih.
