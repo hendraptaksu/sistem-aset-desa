@@ -443,6 +443,132 @@ describe('T-PT01 — peringatan saldo piutang 1050 minus', () => {
   });
 });
 
+describe('T-PT04 — guard piutang 1050 untuk tanggal setelah jurnal', () => {
+  const AKUN: AkunPosting[] = COA.map((a) => ({ ...a, aktif: true }));
+
+  function konteks(over: Partial<PostingContext> = {}): PostingContext {
+    return {
+      akun: AKUN,
+      tutupBuku: [],
+      noBuktiTerpakai: [],
+      ...over,
+    };
+  }
+
+  const pesanMinus = (nominal: number, tanggal?: string): string =>
+    `Piutang (1050) akan menjadi minus ${formatRp(nominal)}` +
+    (tanggal ? ` pada ${tanggal}` : '') +
+    '. Pastikan piutang sudah dicatat lewat Catat Piutang sebelum menerima pelunasan/setoran.';
+
+  function setoran(nominal: number): JurnalInput {
+    return {
+      header: header({
+        keterangan: 'Setoran pelunasan piutang',
+        jenis: 'TERIMA',
+      }),
+      baris: pasangan('1001', '1050', nominal),
+    };
+  }
+
+  it('memperingatkan backdate yang membuat saldo tanggal setelahnya minus', () => {
+    const hasil = validasiJurnal(
+      setoran(150_000),
+      konteks({
+        saldoPiutang: 100_000,
+        piutangMinimumSetelah: -100_000,
+        piutangMinimumSetelahTanggal: '2026-01-10',
+      }),
+    );
+
+    expect(hasil.errors).toEqual([]);
+    expect(hasil.boleh).toBe(true);
+    expect(hasil.perluKonfirmasi).toBe(true);
+    expect(hasil.peringatan).toEqual([pesanMinus(150_000, '10 Jan 2026')]);
+  });
+
+  it('tidak memperingatkan bila saldo setelah tanggal tetap cukup', () => {
+    const hasil = validasiJurnal(
+      setoran(150_000),
+      konteks({
+        saldoPiutang: 1_000_000,
+        piutangMinimumSetelah: -100_000,
+        piutangMinimumSetelahTanggal: '2026-01-10',
+      }),
+    );
+
+    expect(hasil.errors).toEqual([]);
+    expect(hasil.boleh).toBe(true);
+    expect(hasil.perluKonfirmasi).toBe(false);
+    expect(hasil.peringatan).toEqual([]);
+  });
+
+  it('menghitung minimum 1050 setelah tanggal dari mutasi per jurnal', () => {
+    const { db } = freshDb();
+    try {
+      const catat = postingJurnal(db, {
+        header: header({
+          id: 'j-catat-tpt04',
+          tanggal: '2026-01-05',
+          no_bukti: 'JU-2026-0401',
+          keterangan: 'Catat piutang',
+          jenis: 'PIUTANG',
+        }),
+        baris: pasangan('1050', '4005', 100_000),
+      });
+      expect(catat.tersimpan, catat.errors.join(' ')).toBe(true);
+
+      const lunas = postingJurnal(db, {
+        header: header({
+          id: 'j-lunas-tpt04',
+          tanggal: '2026-01-10',
+          no_bukti: 'JU-2026-0402',
+          keterangan: 'Pelunasan piutang',
+          jenis: 'TERIMA',
+        }),
+        baris: pasangan('1001', '1050', 100_000),
+      });
+      expect(lunas.tersimpan, lunas.errors.join(' ')).toBe(true);
+
+      const ctx = buatKonteksPosting(db, header({ tanggal: '2026-01-07' }));
+      // Saldo pada 7 Jan hanya memuat Catat 5 Jan; pelunasan 10 Jan baru masuk
+      // minimum setelah tanggal.
+      expect(ctx.saldoPiutang).toBe(100_000);
+      expect(ctx.piutangMinimumSetelah).toBe(-100_000);
+      expect(ctx.piutangMinimumSetelahTanggal).toBe('2026-01-10');
+    } finally {
+      db.close();
+    }
+  });
+
+  it('satu jurnal berisi debit dan kredit 1050 tidak memicu minus semu', () => {
+    const { db } = freshDb();
+    try {
+      const hasil = postingJurnal(db, {
+        header: header({
+          id: 'j-reklas-tpt04',
+          tanggal: '2026-01-10',
+          no_bukti: 'JU-2026-0403',
+          keterangan: 'Reklasifikasi piutang',
+          jenis: 'UMUM',
+        }),
+        baris: [
+          { akun_kode: '1050', debit: 100_000, kredit: 0 },
+          { akun_kode: '1050', debit: 0, kredit: 100_000 },
+        ],
+      });
+      expect(hasil.tersimpan, hasil.errors.join(' ')).toBe(true);
+
+      const ctx = buatKonteksPosting(db, header({ tanggal: '2026-01-07' }));
+      // Debit dan kredit 1050 di jurnal yang sama harus saling meniadakan,
+      // bukan sempat menghasilkan kumulatif minus.
+      expect(ctx.piutangMinimumSetelah).toBe(0);
+      expect(ctx.piutangMinimumSetelahTanggal).toBeUndefined();
+    } finally {
+      db.close();
+    }
+  });
+});
+
 describe('AKT-06 — audit override peringatan + alasan', () => {
   /** Kas 1001 Rp1.000; pengeluaran Rp1.500 memicu peringatan kas minus. */
   function siapkanKasMinus(db: ReturnType<typeof openDb>) {

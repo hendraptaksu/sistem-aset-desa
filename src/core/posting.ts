@@ -21,7 +21,7 @@ import {
 } from '../db/coa.js';
 import { validasiSimpanLonggar } from './periode.js';
 import type { JurnalBarisInput, JurnalHeaderInput, JurnalJenis } from './types.js';
-import { formatRp } from '../utils/format.js';
+import { formatRp, formatTanggal } from '../utils/format.js';
 import { PESAN_TANGGAL_TIDAK_VALID } from '../utils/pesanError.js';
 import { jurnalKasMemilikiKomponenAmbigu, PESAN_ARUS_KAS_AMBIGU } from './reports.js';
 
@@ -77,6 +77,20 @@ export type PostingContext = {
    * lama/fungsi murni).
    */
   saldoPiutang?: number;
+  /**
+   * T-PT04: minimum cumulative sum (≤ 0) mutasi 1050 PIUTANG LAIN LAIN pada
+   * tanggal SETELAH tanggal jurnal, sudah diagregasi per jurnal agar debit dan
+   * kredit dalam satu jurnal tidak menghasilkan minus semu. Menunjukkan
+   * tambahan terburuk yang bisa menimpa saldo pada tanggal jurnal (mis.
+   * pelunasan backdate). Kosong = 0.
+   */
+  piutangMinimumSetelah?: number;
+  /**
+   * T-PT04: tanggal (YYYY-MM-DD) saat `piutangMinimumSetelah` tercapai, untuk
+   * menyebut periode minus pada pesan peringatan. Kosong = tidak ada mutasi
+   * 1050 setelah tanggal jurnal yang membuat saldo menurun.
+   */
+  piutangMinimumSetelahTanggal?: string;
   /**
    * AKT-04: minimum cumulative sum (≤ 0) mutasi kas pada tanggal SETELAH
    * tanggal jurnal, per kode akun kas. Menunjukkan tambahan terburuk yang bisa
@@ -515,11 +529,23 @@ export function validasiJurnal(
   // Pelunasan/setoran (D kas / K 1050) yang melebihi piutang tercatat membuat
   // saldo piutang negatif. Saldo awal berasal dari DB pada tanggal jurnal
   // (belum termasuk jurnal ini), lalu ditambah delta debit - kredit 1050.
+  // T-PT04: backdate/koreksi juga bisa membuat saldo tanggal SETELAH jurnal
+  // minus walau saldo pada tanggal jurnal masih positif, jadi yang dinilai
+  // adalah saldo terburuk (tanggal jurnal + minimum mutasi setelahnya).
   if (konteks.saldoPiutang !== undefined && deltaPiutang !== 0) {
-    const saldoAkhir = konteks.saldoPiutang + deltaPiutang;
-    if (saldoAkhir < 0) {
+    const saldoPadaTanggal = konteks.saldoPiutang + deltaPiutang;
+    const minimumSetelah = konteks.piutangMinimumSetelah ?? 0;
+    const saldoTerburuk = saldoPadaTanggal + minimumSetelah;
+    if (saldoTerburuk < 0) {
+      const tanggalSetelah = String(konteks.piutangMinimumSetelahTanggal ?? '').trim();
+      // Tanggal hanya disebut bila titik terburuk memang terjadi setelah tanggal
+      // jurnal; pesan T-PT01 pada tanggal jurnal tetap sama persis.
+      const keteranganTanggal =
+        saldoTerburuk < saldoPadaTanggal && tanggalSetelah
+          ? ` pada ${formatTanggal(tanggalSetelah)}`
+          : '';
       peringatan.push(
-        `Piutang (1050) akan menjadi minus ${formatRp(-saldoAkhir)}. Pastikan piutang sudah dicatat lewat Catat Piutang sebelum menerima pelunasan/setoran.`,
+        `Piutang (1050) akan menjadi minus ${formatRp(-saldoTerburuk)}${keteranganTanggal}. Pastikan piutang sudah dicatat lewat Catat Piutang sebelum menerima pelunasan/setoran.`,
       );
     }
   }

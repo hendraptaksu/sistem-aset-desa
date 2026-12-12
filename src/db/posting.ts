@@ -177,13 +177,13 @@ export function buatKonteksPosting(
   for (const kode of kasKodes) kasMinimumSetelah[kode] = 0;
   const setelahRows = db
     .prepare(
-      `SELECT b.akun_kode, COALESCE(SUM(b.debit - b.kredit), 0) AS delta
+      `SELECT b.akun_kode, COALESCE(SUM(b.debit - b.kredit), 0) AS delta, j.tanggal AS tanggal
        FROM jurnal_baris b JOIN jurnal j ON j.id = b.jurnal_id
        WHERE j.tanggal > ?
        GROUP BY b.akun_kode, j.id, j.tanggal
        ORDER BY j.tanggal ASC, j.id ASC`,
     )
-    .all(tanggal) as { akun_kode: string; delta: number }[];
+    .all(tanggal) as { akun_kode: string; delta: number; tanggal: string }[];
   const kumulatifSetelah = new Map<string, number>();
   for (const r of setelahRows) {
     const kode = String(r.akun_kode);
@@ -191,6 +191,23 @@ export function buatKonteksPosting(
     const kumulatif = (kumulatifSetelah.get(kode) ?? 0) + Number(r.delta);
     kumulatifSetelah.set(kode, kumulatif);
     kasMinimumSetelah[kode] = Math.min(kasMinimumSetelah[kode] ?? 0, kumulatif);
+  }
+
+  // T-PT04: pola yang sama untuk 1050 PIUTANG LAIN LAIN. Minimum cumulative sum
+  // debit - kredit setelah tanggal jurnal menunjukkan tanggal/periode terburuk
+  // yang bisa dibuat minus oleh jurnal backdate/koreksi. Agregasi per jurnal
+  // (dari `setelahRows`) mencegah debit dan kredit 1050 dalam satu jurnal
+  // menghasilkan minus semu.
+  let piutangMinimumSetelah = 0;
+  let piutangMinimumSetelahTanggal: string | undefined;
+  let kumulatifPiutang = 0;
+  for (const r of setelahRows) {
+    if (String(r.akun_kode) !== AKUN_PIUTANG) continue;
+    kumulatifPiutang += Number(r.delta);
+    if (kumulatifPiutang < piutangMinimumSetelah) {
+      piutangMinimumSetelah = kumulatifPiutang;
+      piutangMinimumSetelahTanggal = String(r.tanggal);
+    }
   }
 
   return {
@@ -209,6 +226,8 @@ export function buatKonteksPosting(
     saldoKas,
     saldoHutangUsaha,
     saldoPiutang,
+    piutangMinimumSetelah,
+    piutangMinimumSetelahTanggal,
     kasMinimumSetelah,
     // AKT-03: batas bawah pembukuan dibaca dari pengaturan. Nilai kosong tetap
     // kosong (bukan `tanggalMulaiEfektif` yang jatuh ke hari ini) agar data
