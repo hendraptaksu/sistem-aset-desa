@@ -674,9 +674,21 @@ describe('DB-23a/DB-23b — akun 1050 data lama tetap butuh konfirmasi', () => {
     expect(belum.perluKonfirmasi).toBe(true);
     expect((await env.panggil('jurnal:list', {})).data).toEqual([]);
 
+    // T-PT07: konfirmasi tanpa alasan yang cukup tetap ditolak, meski tidak ada
+    // peringatan validator lain.
+    const alasanPendek = await env.panggil('jurnal:posting', input, {
+      konfirmasiPeringatan: true,
+      alasanPeringatan: 'ok',
+      konfirmasiTanpaSaldoAwal: true,
+    });
+    expect(alasanPendek.ok).toBe(false);
+    expect(alasanPendek.error).toMatch(/alasan minimal 5 karakter/i);
+    expect((await env.panggil('jurnal:list', {})).data).toEqual([]);
+
+    const alasan = 'Koreksi saldo piutang lama';
     const lanjut = await env.panggil('jurnal:posting', input, {
       konfirmasiPeringatan: true,
-      alasanPeringatan: 'Koreksi saldo piutang lama',
+      alasanPeringatan: alasan,
       konfirmasiTanpaSaldoAwal: true,
     });
     expect(lanjut.ok, lanjut.error).toBe(true);
@@ -684,6 +696,20 @@ describe('DB-23a/DB-23b — akun 1050 data lama tetap butuh konfirmasi', () => {
     expect(daftar.ok, daftar.error).toBe(true);
     expect(daftar.data).toHaveLength(1);
     expect(daftar.data[0]).toMatchObject({ id: 'j-piutang-lama' });
+
+    // T-PT07: peringatan jurnal manual 1050 + alasan operator tercatat di audit
+    // walaupun validator tidak menghasilkan peringatan lain.
+    const audit = await env.panggil('audit:list', {
+      aksi: 'CREATE j-piutang-lama',
+    });
+    expect(audit.ok, audit.error).toBe(true);
+    expect(audit.data.total).toBe(1);
+    const data = JSON.parse(audit.data.rows[0].data_baru_json) as {
+      peringatan?: string[];
+      alasanPeringatan?: string;
+    };
+    expect(data.peringatan?.join(' ')).toMatch(/1050.*data lama/i);
+    expect(data.alasanPeringatan).toBe(alasan);
 
     const bb = await env.panggil('laporan:buku-besar', { akun_kode: '1050' });
     expect(bb.ok, bb.error).toBe(true);

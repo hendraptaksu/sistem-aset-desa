@@ -268,6 +268,31 @@ describe('modul yang sudah dihapus', () => {
   });
 });
 
+describe('T-PT07 — narasi 1050 dan audit alasan konsisten', () => {
+  const FORM = bacaRoot('src/renderer/components/TransaksiForm.tsx');
+  const TAB = bacaRoot('src/renderer/components/TransaksiTab.tsx');
+
+  it('panduan pemeriksaan tidak menyiratkan saldo akun 1050 ada di Arus Kas', () => {
+    expect(PEMERIKSAAN).toMatch(
+      /Arus Kas[^\n]*tidak menampilkan saldo akun `1050`/i,
+    );
+    expect(PEMERIKSAAN).toMatch(/transaksi pelunasan/i);
+    expect(PEMERIKSAAN).not.toMatch(
+      /Saldo `1050` muncul di Buku\s+Besar\/Neraca\/Arus Kas/i,
+    );
+  });
+
+  it('panduan pengguna dan teks UI memakai narasi kas sudah diterima tetapi belum disetor', () => {
+    for (const dokumen of [PENGGUNA, FORM]) {
+      expect(dokumen).toMatch(/sudah diterima petugas tetapi belum disetor/i);
+    }
+    expect(FORM).not.toContain('uangnya belum diterima');
+    // D1: label menu tetap Catat Piutang.
+    expect(FORM).toContain("judul: 'Catat Piutang'");
+    expect(TAB).toContain("label: 'Catat Piutang'");
+  });
+});
+
 describe('kebersihan dokumentasi', () => {
   it('semua path dokumen yang ditautkan README benar-benar ada', () => {
     const tautan = [...README.matchAll(/docs\/[A-Za-z0-9._/-]+\.md/g)].map(

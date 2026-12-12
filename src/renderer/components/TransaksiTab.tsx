@@ -90,7 +90,7 @@ const KARTU_JENIS: KartuJenis[] = [
   {
     id: 'CATAT_PIUTANG',
     label: 'Catat Piutang',
-    keterangan: 'Pendapatan belum dibayar',
+    keterangan: 'Diterima petugas, belum disetor',
     Icon: FileText,
   },
   {

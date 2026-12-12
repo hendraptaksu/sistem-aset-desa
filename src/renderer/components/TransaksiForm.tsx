@@ -259,14 +259,14 @@ const KONFIG: Record<JenisFormTransaksi, KonfigurasiForm> = {
     mode: 'PENDAPATAN_PIUTANG',
     judul: 'Catat Piutang',
     deskripsi:
-      'Catat pendapatan yang sudah menjadi hak tetapi uangnya belum diterima. Piutang (1050) bertambah dan pendapatan diakui; kas belum masuk.',
+      'Catat pendapatan yang sudah diterima petugas tetapi belum disetor ke kas pura. Piutang (1050) bertambah dan pendapatan diakui; kas pura belum masuk.',
     placeholderKeterangan:
-      'cth: Pendapatan lain-lain belum dibayar — nama pihak',
-    keteranganPratinjau: 'Pendapatan belum dibayar',
+      'cth: Pendapatan lain-lain diterima petugas, belum disetor — nama petugas',
+    keteranganPratinjau: 'Pendapatan diterima petugas, belum disetor',
     labelTombol: 'Simpan Piutang',
     labelPendapatan: 'Akun pendapatan (Laba Rugi)',
     hintPendapatan:
-      'Pilih akun pendapatan, mis. 4050 PENDAPATAN LAIN LAIN. Tulis nama pihak di Keterangan.',
+      'Pilih akun pendapatan, mis. 4050 PENDAPATAN LAIN LAIN. Tulis nama pihak di Keterangan, mis. nama petugas yang menerima uang.',
   },
 };
 

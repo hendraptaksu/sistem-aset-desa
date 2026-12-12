@@ -23,7 +23,7 @@ commit, mis. `fix(piutang): peringatkan saldo 1050 minus (T-PT01)`.
 | T-PT04 | P1 | Guard `1050` untuk tanggal setelah jurnal + konteks koreksi | S | ✅ |
 | T-PT05 | P2 | Validasi bentuk jurnal `PIUTANG` di backend | S | ✅ |
 | T-PT06 | P2 | Sisa piutang di Terima Uang + pemeriksaan saldo negatif | M | ✅ |
-| T-PT07 | P3 | Audit alasan jurnal manual `1050` + dokumentasi | S | ⬜ |
+| T-PT07 | P3 | Audit alasan jurnal manual `1050` + dokumentasi | S | ✅ |
 
 Status: ⬜ belum · 🔶 berjalan · ✅ selesai · ⛔ batal
 
