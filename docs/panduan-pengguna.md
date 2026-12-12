@@ -406,6 +406,26 @@ Batasan yang perlu dipahami:
 - Setiap koreksi dicatat sebagai audit `PINJAMAN-JADWAL-KOREKSI` beserta alasan
   dan snapshot jadwal sebelum/sesudah.
 
+#### Batas kunci periode untuk pinjaman
+
+Kunci periode menolak **jurnal** baru di tahun yang sudah ditutup. Aksi
+subledger pinjaman yang tidak membuat jurnal — mencatat pinjaman **Sudah
+berjalan**, **Koreksi jadwal sisa**, dan **Hapus pinjaman berjalan** — tidak
+dikunci keras, tetapi juga tidak boleh berubah diam-diam:
+
+- Bila tanggal acuan aksi berada di tahun tertutup, aplikasi **menolak** lebih
+  dulu. Operator harus mencentang **koreksi periode tertutup** dan mengisi
+  alasan minimal 5 karakter. Ini bukan konfirmasi peringatan biasa; alasannya
+  terpisah.
+- Aksi di tahun terbuka berjalan seperti biasa tanpa centang tambahan.
+- Setiap override dicatat di audit `PINJAMAN-PERIODE-TERTUTUP` beserta aksi,
+  tahun, tanggal mulai, nilai lama/baru, dan alasan. Jurnal, GL, dan Saldo Awal
+  2050 **tidak** berubah karena aksi ini.
+- Laporan pinjaman periode tertutup tidak menjadi beku. Yang dijamin adalah
+  setiap perubahan meninggalkan jejak audit, bukan reproduksi angka lama yang
+  persis. **Jangan memalsukan `tanggal_mulai`** agar lolos guard; tanggal palsu
+  merusak jadwal, Kartu Utang, dan atribusi 2050.
+
 #### Kartu utang / mutasi bulanan
 
 **Kartu Utang / Mutasi Bulanan** ada di sub-tab **Laporan** (dari daftar bisa

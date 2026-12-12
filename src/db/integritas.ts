@@ -42,6 +42,10 @@
 // T-PT06 menambahkan temuan `SALDO_PIUTANG_NEGATIF`: saldo 1050 (piutang / kas
 // belum disetor) negatif berarti setoran melebihi piutang yang dicatat. Temuan
 // ini non-blok agar tutup buku tidak terkunci oleh koreksi yang masih dibenahi.
+// T-PJ15 menambahkan temuan `PINJAMAN_PERIODE_TERTUTUP_OVERRIDE`: audit override
+// subledger pinjaman di tahun tertutup diringkas per tahun agar pemeriksa bisa
+// menelusuri perubahan laporan pinjaman setelah kunci periode. Temuan ini
+// non-blok karena override memang diizinkan dengan alasan + audit.
 // T-A07 memeriksa konsistensi LAPORAN dan penunjuk pembukaan, bukan hanya
 // per-jurnal:
 // - Neraca dan Neraca Saldo (mode kumulatif & tahun) dihitung dengan mesin
@@ -120,6 +124,7 @@ export type KodeTemuan =
   | 'REKONSILIASI_PINJAMAN_SELISIH'
   | 'PINJAMAN_OUTSTANDING_NOL_ANGSURAN_BELUM_LUNAS'
   | 'PINJAMAN_HAPUS_SALDO_AWAL_BELUM_DIKOREKSI'
+  | 'PINJAMAN_PERIODE_TERTUTUP_OVERRIDE'
   | 'SNAPSHOT_TUTUP_BERUBAH'
   | 'NERACA_TIDAK_SEIMBANG'
   | 'NERACA_SALDO_SELISIH'
@@ -2099,6 +2104,83 @@ export function auditIntegritas(db: Database.Database): HasilAuditIntegritas {
             outstanding_pinjaman: agregatGl.outstanding_pinjaman,
             selisih: selisihGl,
           },
+        });
+      }
+    }
+
+    // T-PJ15: ringkas override koreksi subledger pinjaman di tahun tertutup.
+    // Laporan periode tertutup TIDAK immutable; yang dijamin adalah setiap
+    // perubahan meninggalkan audit. Temuan ini hanya mengingatkan pemeriksa,
+    // bukan memblokir tutup buku.
+    if (tabelAda(db, 'audit_log')) {
+      const auditOverride = db
+        .prepare(
+          `SELECT id, aksi, tanggal, ref_id, alasan, data_lama_json
+             FROM audit_log
+            WHERE aksi LIKE 'PINJAMAN-PERIODE-TERTUTUP %'
+            ORDER BY rowid`,
+        )
+        .all() as {
+        id: string;
+        aksi: string;
+        tanggal: string;
+        ref_id: string;
+        alasan: string;
+        data_lama_json: string;
+      }[];
+      const terakhirPerTahun = new Map<
+        number,
+        {
+          audit_id: string;
+          aksi: string;
+          tanggal: string;
+          pinjaman_id: string;
+          alasan: string;
+          aksi_subledger: string;
+          tanggal_acuan: string;
+          tanggal_mulai: string | null;
+        }
+      >();
+      for (const audit of auditOverride) {
+        type DataOverride = {
+          tahun_acuan?: unknown;
+          aksi?: unknown;
+          tanggal_acuan?: unknown;
+          tanggal_mulai?: unknown;
+        };
+        let data: DataOverride;
+        try {
+          data = JSON.parse(audit.data_lama_json) as DataOverride;
+        } catch {
+          continue;
+        }
+        const tahun = Number(data.tahun_acuan);
+        if (!Number.isInteger(tahun)) continue;
+        terakhirPerTahun.set(tahun, {
+          audit_id: audit.id,
+          aksi: audit.aksi,
+          tanggal: audit.tanggal,
+          pinjaman_id: audit.ref_id,
+          alasan: audit.alasan,
+          aksi_subledger: String(data.aksi ?? ''),
+          tanggal_acuan: String(data.tanggal_acuan ?? ''),
+          tanggal_mulai:
+            data.tanggal_mulai === undefined || data.tanggal_mulai === null
+              ? null
+              : String(data.tanggal_mulai),
+        });
+      }
+      for (const [tahun, terakhir] of terakhirPerTahun) {
+        temuan.push({
+          kode: 'PINJAMAN_PERIODE_TERTUTUP_OVERRIDE',
+          pesan:
+            `Ada override koreksi subledger pinjaman pada tahun ${tahun} ` +
+            `(terakhir ${terakhir.aksi} tanggal ${terakhir.tanggal}, ` +
+            `pinjaman ${terakhir.pinjaman_id}). Jurnal dan GL tidak berubah, ` +
+            'tetapi laporan pinjaman periode tertutup dapat berubah. Baca ' +
+            'audit PINJAMAN-PERIODE-TERTUTUP beserta alasannya; jangan ' +
+            'mengubah tanggal_mulai untuk menyembunyikan koreksi.',
+          detail: terakhir,
         });
       }
     }

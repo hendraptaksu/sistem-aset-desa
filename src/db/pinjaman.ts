@@ -42,6 +42,10 @@ import {
   totalSisaPokokBerjalan,
 } from './pinjamanRekonsiliasi.js';
 import { postingJurnal } from './posting.js';
+import {
+  catatAuditPeriodeTertutup,
+  periksaPeriodeSubledger,
+} from './pinjamanPeriode.js';
 import { catatAudit, getAkun, getJurnalDetail, listAkun } from './repository.js';
 import { formatRp } from '../utils/format.js';
 import { tanggalLokal } from '../utils/tanggal.js';
@@ -162,6 +166,12 @@ export type SimpanPinjamanLpdInput = {
    * tetap bisa dipakai tanpa melemahkan validasi.
    */
   alasan?: string;
+  /**
+   * T-PJ15: override eksplisit untuk mode BERJALAN yang tanggal mulainya
+   * berada di tahun tertutup. Bukan fallback `alasan` jurnal.
+   */
+  konfirmasiPeriodeTertutup?: boolean;
+  alasanPeriodeTertutup?: string;
   angsuran?: PinjamanAngsuranInput[];
   jadwal?: PinjamanAngsuranInput[];
 };
@@ -171,6 +181,10 @@ export type OpsiSimpanPinjamanLpd = {
   alasanPeringatan?: string;
   wajibSaldoAwal?: boolean;
   konfirmasiTanpaSaldoAwal?: boolean;
+  /** T-PJ15: override eksplisit subledger BERJALAN di tahun tertutup. */
+  konfirmasiPeriodeTertutup?: boolean;
+  /** Wajib ≥5 karakter saat override periode tertutup dipakai. */
+  alasanPeriodeTertutup?: string;
   /** Tanggal acuan validasi posting (test deterministik). */
   sekarang?: string;
 };
@@ -927,6 +941,26 @@ export function simpanPinjamanLpd(
 
   const jadwal = data.angsuran ?? data.jadwal;
 
+  // T-PJ15: mode BERJALAN tidak membuat jurnal sehingga tidak terlihat oleh
+  // kunci periode. Default-tolak bila tanggal_mulai di tahun tertutup;
+  // override hanya lewat field eksplisit + alasan, dan auditnya ditulis dalam
+  // transaksi yang sama dengan pembuatan pinjaman.
+  const periode =
+    mode === 'BERJALAN'
+      ? periksaPeriodeSubledger(db, tanggal, {
+          konfirmasiPeriodeTertutup:
+            data.konfirmasiPeriodeTertutup ?? opsi.konfirmasiPeriodeTertutup,
+          alasanPeriodeTertutup:
+            data.alasanPeriodeTertutup ?? opsi.alasanPeriodeTertutup,
+        })
+      : null;
+  if (periode && !periode.boleh)
+    return {
+      ...gagal(periode.pesan ?? 'Periode tertutup membutuhkan konfirmasi.'),
+      perluKonfirmasi: periode.perluKonfirmasi,
+      mode,
+    };
+
   try {
     const simpan = db.transaction((): HasilSimpanPinjamanLpd => {
       let jurnal: Jurnal | null = null;
@@ -1034,6 +1068,23 @@ export function simpanPinjamanLpd(
           baru: { pinjaman_id: pinjaman.id, jurnal },
           ref_type: 'pinjaman',
           ref_id: pinjaman.id,
+        });
+      }
+      if (
+        mode === 'BERJALAN' &&
+        periode?.terkunci &&
+        periode.boleh &&
+        periode.tahun !== null
+      ) {
+        catatAuditPeriodeTertutup(db, {
+          id: pinjaman.id,
+          aksi: 'SIMPAN-BERJALAN',
+          tahun: periode.tahun,
+          tanggalAcuan: periode.tanggalAcuan ?? tanggal,
+          tanggalMulai: pinjaman.tanggal_mulai,
+          lama: null,
+          baru: { pinjaman },
+          alasan: teks(data.alasanPeriodeTertutup ?? opsi.alasanPeriodeTertutup),
         });
       }
 
@@ -1979,6 +2030,9 @@ export type KoreksiJadwalSisaPinjamanInput = {
   id: string;
   /** Alasan operator; minimal 5 karakter agar koreksi dapat diaudit. */
   alasan: string;
+  /** T-PJ15: override bila baris yang diganti berada di tahun tertutup. */
+  konfirmasiPeriodeTertutup?: boolean;
+  alasanPeriodeTertutup?: string;
   /** Baris pengganti untuk seluruh baris yang belum menerima pembayaran. */
   jadwal: JadwalKoreksiPinjamanInput[];
 };
@@ -2054,6 +2108,23 @@ export function koreksiJadwalSisaPinjaman(
           );
         return gagal('Pinjaman tidak memiliki baris jadwal yang dapat diganti.');
       }
+
+      // T-PJ15: tanggal acuan adalah baris yang DIGANTI, bukan baris terkunci.
+      // Bila salah satunya berada di tahun tertutup, default-tolak sampai
+      // operator memberi konfirmasi eksplisit + alasan.
+      const periode = periksaPeriodeSubledger(
+        db,
+        dapatDiganti.map((a) => a.jatuh_tempo),
+        {
+          konfirmasiPeriodeTertutup: data.konfirmasiPeriodeTertutup,
+          alasanPeriodeTertutup: data.alasanPeriodeTertutup,
+        },
+      );
+      if (!periode.boleh)
+        return {
+          ...gagal(periode.pesan ?? 'Periode tertutup membutuhkan konfirmasi.'),
+          perluKonfirmasi: periode.perluKonfirmasi,
+        };
 
       const keTerkunciTerakhir = terkunci.reduce(
         (maks, a) => Math.max(maks, a.ke),
@@ -2222,6 +2293,22 @@ export function koreksiJadwalSisaPinjaman(
         ref_type: 'pinjaman',
         ref_id: id,
       });
+      if (periode.terkunci && periode.boleh && periode.tahun !== null) {
+        catatAuditPeriodeTertutup(db, {
+          id,
+          aksi: 'KOREKSI-JADWAL-SISA',
+          tahun: periode.tahun,
+          tanggalAcuan: periode.tanggalAcuan ?? '',
+          tanggalMulai: pinjaman.tanggal_mulai,
+          lama,
+          baru: {
+            tenor_bulan: tenorBaru,
+            angsuran: sesudah.angsuran ?? [],
+            outstanding: sesudah.outstanding ?? 0,
+          },
+          alasan: teks(data.alasanPeriodeTertutup),
+        });
+      }
 
       return { ...kosong, boleh: true, tersimpan: true, pinjaman: sesudah };
     })();
@@ -2242,6 +2329,9 @@ export type HapusPinjamanBerjalanInput = {
    * Wajib bila `sisa_pokok_awal > 0` dan Saldo Awal 2050 masih > 0.
    */
   konfirmasiSaldoAwal?: boolean;
+  /** T-PJ15: override bila `tanggal_mulai` pinjaman di tahun tertutup. */
+  konfirmasiPeriodeTertutup?: boolean;
+  alasanPeriodeTertutup?: string;
 };
 
 /** Snapshot lengkap sebelum hard delete; disimpan di audit `PINJAMAN-HAPUS`. */
@@ -2332,6 +2422,19 @@ export function hapusPinjamanBerjalan(
             'Gunakan pembatalan/reversal jurnal, bukan hapus pinjaman.',
         );
 
+      // T-PJ15: hard delete tidak membuat jurnal, jadi kunci periode tidak
+      // melihatnya. Default-tolak bila tanggal_mulai di tahun tertutup;
+      // override eksplisit + alasan tetap menghormati guard Saldo Awal T-PJ09.
+      const periode = periksaPeriodeSubledger(db, pinjaman.tanggal_mulai, {
+        konfirmasiPeriodeTertutup: input?.konfirmasiPeriodeTertutup,
+        alasanPeriodeTertutup: input?.alasanPeriodeTertutup,
+      });
+      if (!periode.boleh)
+        return {
+          ...gagal(periode.pesan ?? 'Periode tertutup membutuhkan konfirmasi.'),
+          perluKonfirmasi: periode.perluKonfirmasi,
+        };
+
       // T-PJ09: hard delete tidak mengoreksi Saldo Awal 2050. Bila pinjaman
       // berjalan masih tercermin di saldo pembukaan, minta konfirmasi sadar
       // agar operator tidak merasa kewajiban ikut hilang dari Neraca.
@@ -2374,6 +2477,18 @@ export function hapusPinjamanBerjalan(
         ref_type: 'pinjaman',
         ref_id: id,
       });
+      if (periode.terkunci && periode.boleh && periode.tahun !== null) {
+        catatAuditPeriodeTertutup(db, {
+          id,
+          aksi: 'HAPUS-BERJALAN',
+          tahun: periode.tahun,
+          tanggalAcuan: periode.tanggalAcuan ?? pinjaman.tanggal_mulai,
+          tanggalMulai: pinjaman.tanggal_mulai,
+          lama: snapshot,
+          baru: { dihapus: true },
+          alasan: teks(input?.alasanPeriodeTertutup),
+        });
+      }
 
       return { ...kosong, boleh: true, tersimpan: true, snapshot };
     })();

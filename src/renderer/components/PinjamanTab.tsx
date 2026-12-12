@@ -410,11 +410,16 @@ export function PinjamanTab() {
           alasan={p.alasanHapusBerjalan}
           konfirmasiSaldoAwal={p.konfirmasiSaldoAwalHapus}
           perluKonfirmasiSaldoAwal={p.perluKonfirmasiSaldoAwalHapus}
+          perluKonfirmasiPeriode={p.perluKonfirmasiPeriodeHapus}
+          konfirmasiPeriodeTertutup={p.konfirmasiPeriodeTertutupHapus}
+          alasanPeriodeTertutup={p.alasanPeriodeTertutupHapus}
           err={p.hapusBerjalanErr}
           busy={p.hapusBerjalanBusy}
           onTutup={p.tutupHapusBerjalan}
           onAlasan={p.setAlasanHapusBerjalan}
           onKonfirmasiSaldoAwal={p.setKonfirmasiSaldoAwalHapus}
+          onKonfirmasiPeriodeTertutup={p.setKonfirmasiPeriodeTertutupHapus}
+          onAlasanPeriodeTertutup={p.setAlasanPeriodeTertutupHapus}
           onSimpan={p.simpanHapusBerjalan}
         />
       )}
@@ -431,6 +436,9 @@ export function PinjamanTab() {
           bunga={p.bungaKoreksi}
           catatan={p.catatanKoreksi}
           alasan={p.alasanKoreksi}
+          perluKonfirmasiPeriode={p.perluKonfirmasiPeriodeKoreksi}
+          konfirmasiPeriodeTertutup={p.konfirmasiPeriodeTertutupKoreksi}
+          alasanPeriodeTertutup={p.alasanPeriodeTertutupKoreksi}
           err={p.koreksiErr}
           busy={p.koreksiBusy}
           onTutup={p.tutupKoreksiJadwal}
@@ -439,6 +447,8 @@ export function PinjamanTab() {
           onBunga={p.setBungaKoreksi}
           onCatatan={p.setCatatanKoreksi}
           onAlasan={p.setAlasanKoreksi}
+          onKonfirmasiPeriodeTertutup={p.setKonfirmasiPeriodeTertutupKoreksi}
+          onAlasanPeriodeTertutup={p.setAlasanPeriodeTertutupKoreksi}
           onUbahBaris={p.ubahJadwalKoreksi}
           onTambahBaris={p.tambahJadwalKoreksi}
           onHapusBaris={p.hapusJadwalKoreksi}

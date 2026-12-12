@@ -659,10 +659,59 @@ export function validasiBentukPembatalanPinjaman(
   return { ok: true, input: { id: id.nilai, alasan: alasan.nilai } };
 }
 
+/** T-PJ15: field eksplisit override periode tertutup (bukan `alasan` umum). */
+export type BentukKonfirmasiPeriodeTertutup = {
+  konfirmasiPeriodeTertutup?: boolean;
+  alasanPeriodeTertutup?: string;
+};
+
+function bacaKonfirmasiPeriodeTertutup(
+  nilai: Record<string, unknown>,
+): HasilBentuk<BentukKonfirmasiPeriodeTertutup> {
+  if (
+    nilai.konfirmasiPeriodeTertutup !== undefined &&
+    typeof nilai.konfirmasiPeriodeTertutup !== 'boolean'
+  )
+    return {
+      ok: false,
+      error: 'Konfirmasi koreksi periode tertutup harus bernilai true/false.',
+    };
+  const alasan = teksOpsional(
+    nilai.alasanPeriodeTertutup,
+    'Alasan koreksi periode tertutup',
+    1000,
+  );
+  if (!alasan.ok) return alasan;
+  return {
+    ok: true,
+    input: {
+      ...(nilai.konfirmasiPeriodeTertutup === true
+        ? { konfirmasiPeriodeTertutup: true }
+        : {}),
+      ...(alasan.nilai ? { alasanPeriodeTertutup: alasan.nilai } : {}),
+    },
+  };
+}
+
+/**
+ * T-PJ15: normalisasi opsi override periode tertutup di jalur IPC simpan
+ * pinjaman. Field opsional; tipe salah ditolak, bukan diabaikan diam-diam.
+ */
+export function validasiOpsiPeriodeTertutup(
+  nilai: unknown,
+): HasilBentuk<BentukKonfirmasiPeriodeTertutup> {
+  if (nilai === undefined || nilai === null) return { ok: true, input: {} };
+  if (!objek(nilai))
+    return { ok: false, error: 'Opsi konfirmasi periode tertutup tidak valid.' };
+  return bacaKonfirmasiPeriodeTertutup(nilai);
+}
+
 export type BentukHapusPinjamanBerjalan = {
   id: string;
   alasan: string;
   konfirmasiSaldoAwal?: boolean;
+  konfirmasiPeriodeTertutup?: boolean;
+  alasanPeriodeTertutup?: string;
 };
 
 /**
@@ -691,6 +740,8 @@ export function validasiBentukHapusPinjamanBerjalan(
       ok: false,
       error: 'Konfirmasi Saldo Awal harus bernilai true/false.',
     };
+  const periode = bacaKonfirmasiPeriodeTertutup(nilai);
+  if (!periode.ok) return periode;
   return {
     ok: true,
     input: {
@@ -699,6 +750,7 @@ export function validasiBentukHapusPinjamanBerjalan(
       ...(nilai.konfirmasiSaldoAwal === true
         ? { konfirmasiSaldoAwal: true }
         : {}),
+      ...periode.input,
     },
   };
 }
@@ -724,6 +776,8 @@ export function validasiBentukInfoHapusPinjaman(
 export type BentukKoreksiJadwalPinjaman = {
   id: string;
   alasan: string;
+  konfirmasiPeriodeTertutup?: boolean;
+  alasanPeriodeTertutup?: string;
   jadwal: {
     ke: number;
     jatuh_tempo: string;
@@ -752,6 +806,9 @@ export function validasiBentukKoreksiJadwalPinjaman(
   if (!alasan.ok) return alasan;
   if (alasan.nilai.length < 5)
     return { ok: false, error: 'Alasan koreksi wajib diisi minimal 5 karakter.' };
+
+  const periode = bacaKonfirmasiPeriodeTertutup(nilai);
+  if (!periode.ok) return periode;
 
   if (!Array.isArray(nilai.jadwal))
     return { ok: false, error: 'Jadwal koreksi tidak lengkap.' };
@@ -812,7 +869,7 @@ export function validasiBentukKoreksiJadwalPinjaman(
 
   return {
     ok: true,
-    input: { id: id.nilai, alasan: alasan.nilai, jadwal },
+    input: { id: id.nilai, alasan: alasan.nilai, ...periode.input, jadwal },
   };
 }
 

@@ -137,11 +137,15 @@ function bacaPanjarOpenAktif(
  *   mungkin lewat pembayaran pelunasan tanpa `angsuran_id` dari pustaka/SQL.
  * - `SALDO_PIUTANG_NEGATIF` (T-PT06): saldo 1050 negatif berarti setoran
  *   melebihi piutang yang dicatat; perlu dibenahi tetapi tidak merusak GL.
+ * - `PINJAMAN_PERIODE_TERTUTUP_OVERRIDE` (T-PJ15): override subledger pinjaman
+ *   di tahun tertutup memang diizinkan dengan alasan + audit; temuan ini hanya
+ *   mengingatkan pemeriksa, bukan memblokir tutup buku.
  */
 const TEMUAN_KONTROL_NON_BLOK: ReadonlySet<string> = new Set([
   'SNAPSHOT_TUTUP_BERUBAH',
   'PINJAMAN_OUTSTANDING_NOL_ANGSURAN_BELUM_LUNAS',
   'PINJAMAN_HAPUS_SALDO_AWAL_BELUM_DIKOREKSI',
+  'PINJAMAN_PERIODE_TERTUTUP_OVERRIDE',
   'SALDO_PIUTANG_NEGATIF',
 ]);
 

@@ -92,6 +92,13 @@ export function usePinjamanTab() {
   const [infoJadwal, setInfoJadwal] = useState<string | null>(null);
   const [pesanKonfirmasi, setPesanKonfirmasi] = useState<string | null>(null);
   const [errorKonfirmasi, setErrorKonfirmasi] = useState<string | null>(null);
+  // T-PJ15: override subledger BERJALAN di tahun tertutup. Checkbox baru
+  // muncul setelah backend menolak, dan alasannya terpisah dari peringatan
+  // posting agar tidak menjadi fallback diam-diam.
+  const [perluKonfirmasiPeriode, setPerluKonfirmasiPeriode] = useState(false);
+  const [konfirmasiPeriodeTertutup, setKonfirmasiPeriodeTertutup] =
+    useState(false);
+  const [alasanPeriodeTertutup, setAlasanPeriodeTertutup] = useState('');
   const [detailId, setDetailId] = useState('');
   const [detail, setDetail] = useState<Record<string, Pinjaman>>({});
   const [pembayaran, setPembayaran] = useState<Record<string, PinjamanBayar[]>>({});
@@ -141,6 +148,13 @@ export function usePinjamanTab() {
     useState<InfoHapusBerjalanApi | null>(null);
   const [infoHapusBerjalanBusy, setInfoHapusBerjalanBusy] = useState(false);
   const [konfirmasiSaldoAwalHapus, setKonfirmasiSaldoAwalHapus] = useState(false);
+  // T-PJ15: override hapus pinjaman yang tanggal mulainya di tahun tertutup.
+  const [perluKonfirmasiPeriodeHapus, setPerluKonfirmasiPeriodeHapus] =
+    useState(false);
+  const [konfirmasiPeriodeTertutupHapus, setKonfirmasiPeriodeTertutupHapus] =
+    useState(false);
+  const [alasanPeriodeTertutupHapus, setAlasanPeriodeTertutupHapus] =
+    useState('');
   const [hapusBerjalanErr, setHapusBerjalanErr] = useState<string | null>(null);
   const [hapusBerjalanBusy, setHapusBerjalanBusy] = useState(false);
   const hapusBerjalanBusyRef = useRef(false);
@@ -157,6 +171,13 @@ export function usePinjamanTab() {
   const [bungaKoreksi, setBungaKoreksi] = useState(0);
   const [catatanKoreksi, setCatatanKoreksi] = useState('');
   const [alasanKoreksi, setAlasanKoreksi] = useState('');
+  // T-PJ15: override koreksi jadwal yang mengganti baris di tahun tertutup.
+  const [perluKonfirmasiPeriodeKoreksi, setPerluKonfirmasiPeriodeKoreksi] =
+    useState(false);
+  const [konfirmasiPeriodeTertutupKoreksi, setKonfirmasiPeriodeTertutupKoreksi] =
+    useState(false);
+  const [alasanPeriodeTertutupKoreksi, setAlasanPeriodeTertutupKoreksi] =
+    useState('');
   const [koreksiErr, setKoreksiErr] = useState<string | null>(null);
   const [koreksiBusy, setKoreksiBusy] = useState(false);
   const koreksiBusyRef = useRef(false);
@@ -420,6 +441,9 @@ export function usePinjamanTab() {
     setInfoJadwal(null);
     setPesanKonfirmasi(null);
     setErrorKonfirmasi(null);
+    setPerluKonfirmasiPeriode(false);
+    setKonfirmasiPeriodeTertutup(false);
+    setAlasanPeriodeTertutup('');
     // UI-A24: dirty tidak direset manual; setelah state kosong, derivasi
     // formBerisiData otomatis menandai tab bersih.
   }
@@ -434,6 +458,9 @@ export function usePinjamanTab() {
     setInfoJadwal(null);
     setPesanKonfirmasi(null);
     setErrorKonfirmasi(null);
+    setPerluKonfirmasiPeriode(false);
+    setKonfirmasiPeriodeTertutup(false);
+    setAlasanPeriodeTertutup('');
     setKonfirmasiBuangIsian(false);
   }
 
@@ -542,6 +569,11 @@ export function usePinjamanTab() {
       setErrorKonfirmasi(PESAN_ALASAN_PERINGATAN_MIN);
       return;
     }
+    const alasanPeriode = alasanPeriodeTertutup.trim();
+    if (konfirmasiPeriodeTertutup && alasanPeriode.length < 5) {
+      setErr('Alasan koreksi periode tertutup wajib diisi minimal 5 karakter.');
+      return;
+    }
 
     busyRef.current = true;
     setBusy(true);
@@ -566,13 +598,21 @@ export function usePinjamanTab() {
             catatan: row.catatan.trim(),
           })),
         },
-        konfirmasi
-          ? {
-              konfirmasiPeringatan: true,
-              alasanPeringatan: alasanBersih,
-              ...opsiSaldoAwal(mulaiTanpaSaldoAwalRef.current),
-            }
-          : opsiSaldoAwal(mulaiTanpaSaldoAwalRef.current),
+        {
+          ...(konfirmasi
+            ? {
+                konfirmasiPeringatan: true,
+                alasanPeringatan: alasanBersih,
+              }
+            : {}),
+          ...(konfirmasiPeriodeTertutup
+            ? {
+                konfirmasiPeriodeTertutup: true,
+                alasanPeriodeTertutup: alasanPeriode,
+              }
+            : {}),
+          ...opsiSaldoAwal(mulaiTanpaSaldoAwalRef.current),
+        },
       );
       mulaiTanpaSaldoAwalRef.current = false;
       setPesanKonfirmasi(null);
@@ -605,10 +645,17 @@ export function usePinjamanTab() {
       // hasil simpan tetap tampil di atas panel.
       await bukaDetail(r.pinjaman.id);
     } catch (e) {
-      // Kunci periode memakai kanal alasan yang sama dengan peringatan posting:
-      // alasan yang diisi operator diteruskan sebagai alasan jurnal.
-      if (isPerluKonfirmasi(e) || isPerluAlasan(e)) {
-        const pesan = pesanError(e);
+      const pesan = pesanError(e);
+      // T-PJ15: guard subledger periode tertutup punya alasan sendiri; jangan
+      // memakai modal peringatan jurnal agar alasannya tidak tercampur.
+      if (pesan.toLowerCase().includes('periode tertutup')) {
+        setPesanKonfirmasi(null);
+        setErrorKonfirmasi(null);
+        setPerluKonfirmasiPeriode(true);
+        setErr(pesan);
+      } else if (isPerluKonfirmasi(e) || isPerluAlasan(e)) {
+        // Kunci periode jurnal memakai kanal alasan yang sama dengan peringatan
+        // posting: alasan yang diisi operator diteruskan sebagai alasan jurnal.
         setPesanKonfirmasi((sebelum) => sebelum ?? pesan);
         // Penolakan "alasan kurang" tetap di dalam modal agar bisa diperbaiki.
         setErrorKonfirmasi(konfirmasi ? pesan : null);
@@ -635,6 +682,9 @@ export function usePinjamanTab() {
     setInfoJadwal(null);
     setPesanKonfirmasi(null);
     setErrorKonfirmasi(null);
+    setPerluKonfirmasiPeriode(false);
+    setKonfirmasiPeriodeTertutup(false);
+    setAlasanPeriodeTertutup('');
     // UI-A24: ganti mode tidak lagi memalsukan dirty; flag mengikuti isi form
     // lewat formBerisiData sehingga form kosong tetap bersih.
   }
@@ -1031,6 +1081,9 @@ export function usePinjamanTab() {
     setHapusBerjalanErr(null);
     setInfoHapusBerjalan(null);
     setKonfirmasiSaldoAwalHapus(false);
+    setPerluKonfirmasiPeriodeHapus(false);
+    setKonfirmasiPeriodeTertutupHapus(false);
+    setAlasanPeriodeTertutupHapus('');
     hapusBerjalanInfoRef.current = p.id;
     setInfoHapusBerjalanBusy(true);
     void (async () => {
@@ -1063,6 +1116,13 @@ export function usePinjamanTab() {
       );
       return;
     }
+    const alasanPeriode = alasanPeriodeTertutupHapus.trim();
+    if (konfirmasiPeriodeTertutupHapus && alasanPeriode.length < 5) {
+      setHapusBerjalanErr(
+        'Alasan koreksi periode tertutup wajib diisi minimal 5 karakter.',
+      );
+      return;
+    }
     hapusBerjalanBusyRef.current = true;
     setHapusBerjalanBusy(true);
     const id = targetHapusBerjalan.id;
@@ -1070,12 +1130,21 @@ export function usePinjamanTab() {
     try {
       await api.pinjamanHapusBerjalan(id, alasan, {
         konfirmasiSaldoAwal: konfirmasiSaldoAwalHapus,
+        ...(konfirmasiPeriodeTertutupHapus
+          ? {
+              konfirmasiPeriodeTertutup: true,
+              alasanPeriodeTertutup: alasanPeriode,
+            }
+          : {}),
       });
       hapusBerjalanInfoRef.current = null;
       setTargetHapusBerjalan(null);
       setAlasanHapusBerjalan('');
       setInfoHapusBerjalan(null);
       setKonfirmasiSaldoAwalHapus(false);
+      setPerluKonfirmasiPeriodeHapus(false);
+      setKonfirmasiPeriodeTertutupHapus(false);
+      setAlasanPeriodeTertutupHapus('');
       setInfo(
         `Pinjaman berjalan ${kreditur} dihapus. Saldo Awal 2050 dan GL ` +
           'TIDAK berubah; bila pinjaman ini tidak pernah ada, koreksi lewat ' +
@@ -1100,7 +1169,10 @@ export function usePinjamanTab() {
       setBayarTersentuh(false);
       await refresh();
     } catch (e) {
-      setHapusBerjalanErr(pesanError(e));
+      const pesan = pesanError(e);
+      if (pesan.toLowerCase().includes('periode tertutup'))
+        setPerluKonfirmasiPeriodeHapus(true);
+      setHapusBerjalanErr(pesan);
     } finally {
       hapusBerjalanBusyRef.current = false;
       setHapusBerjalanBusy(false);
@@ -1128,6 +1200,9 @@ export function usePinjamanTab() {
     setBungaKoreksi(barisLama[0]?.bunga ?? 0);
     setCatatanKoreksi('');
     setAlasanKoreksi('');
+    setPerluKonfirmasiPeriodeKoreksi(false);
+    setKonfirmasiPeriodeTertutupKoreksi(false);
+    setAlasanPeriodeTertutupKoreksi('');
     setKoreksiErr(null);
   }
 
@@ -1176,6 +1251,9 @@ export function usePinjamanTab() {
   function tutupKoreksiJadwal(): void {
     if (koreksiBusy) return;
     setTargetKoreksiJadwal(null);
+    setPerluKonfirmasiPeriodeKoreksi(false);
+    setKonfirmasiPeriodeTertutupKoreksi(false);
+    setAlasanPeriodeTertutupKoreksi('');
     setKoreksiErr(null);
   }
 
@@ -1193,6 +1271,13 @@ export function usePinjamanTab() {
     }
     if (alasan.length < 5) {
       setKoreksiErr('Alasan koreksi wajib diisi minimal 5 karakter.');
+      return;
+    }
+    const alasanPeriode = alasanPeriodeTertutupKoreksi.trim();
+    if (konfirmasiPeriodeTertutupKoreksi && alasanPeriode.length < 5) {
+      setKoreksiErr(
+        'Alasan koreksi periode tertutup wajib diisi minimal 5 karakter.',
+      );
       return;
     }
     const salah = validasiJadwalKoreksi({
@@ -1213,6 +1298,12 @@ export function usePinjamanTab() {
       const r = await api.pinjamanKoreksiJadwal({
         id,
         alasan,
+        ...(konfirmasiPeriodeTertutupKoreksi
+          ? {
+              konfirmasiPeriodeTertutup: true,
+              alasanPeriodeTertutup: alasanPeriode,
+            }
+          : {}),
         jadwal: jadwalKoreksi.map((row) => ({
           ke: row.ke,
           jatuh_tempo: row.jatuh_tempo,
@@ -1224,6 +1315,9 @@ export function usePinjamanTab() {
       setTargetKoreksiJadwal(null);
       setJadwalKoreksi([]);
       setAlasanKoreksi('');
+      setPerluKonfirmasiPeriodeKoreksi(false);
+      setKonfirmasiPeriodeTertutupKoreksi(false);
+      setAlasanPeriodeTertutupKoreksi('');
       setKoreksiErr(null);
       setInfo(
         `Jadwal sisa ${r.pinjaman.kreditur} dikoreksi menjadi ${jumlahBaris} baris. ` +
@@ -1236,7 +1330,10 @@ export function usePinjamanTab() {
         /* daftar sudah diperbarui; detail dimuat lagi saat dibuka */
       }
     } catch (e) {
-      setKoreksiErr(pesanError(e));
+      const pesan = pesanError(e);
+      if (pesan.toLowerCase().includes('periode tertutup'))
+        setPerluKonfirmasiPeriodeKoreksi(true);
+      setKoreksiErr(pesan);
     } finally {
       koreksiBusyRef.current = false;
       setKoreksiBusy(false);
@@ -1328,6 +1425,9 @@ export function usePinjamanTab() {
     setInfoHapusBerjalan(null);
     setInfoHapusBerjalanBusy(false);
     setKonfirmasiSaldoAwalHapus(false);
+    setPerluKonfirmasiPeriodeHapus(false);
+    setKonfirmasiPeriodeTertutupHapus(false);
+    setAlasanPeriodeTertutupHapus('');
     setHapusBerjalanErr(null);
   }
 
@@ -1377,6 +1477,9 @@ export function usePinjamanTab() {
     infoJadwal,
     pesanKonfirmasi,
     errorKonfirmasi,
+    perluKonfirmasiPeriode,
+    konfirmasiPeriodeTertutup,
+    alasanPeriodeTertutup,
     detailId,
     detail,
     pembayaran,
@@ -1403,6 +1506,9 @@ export function usePinjamanTab() {
     infoHapusBerjalanBusy,
     konfirmasiSaldoAwalHapus,
     perluKonfirmasiSaldoAwalHapus,
+    perluKonfirmasiPeriodeHapus,
+    konfirmasiPeriodeTertutupHapus,
+    alasanPeriodeTertutupHapus,
     hapusBerjalanErr,
     hapusBerjalanBusy,
     targetKoreksiJadwal,
@@ -1412,6 +1518,9 @@ export function usePinjamanTab() {
     bungaKoreksi,
     catatanKoreksi,
     alasanKoreksi,
+    perluKonfirmasiPeriodeKoreksi,
+    konfirmasiPeriodeTertutupKoreksi,
+    alasanPeriodeTertutupKoreksi,
     koreksiErr,
     koreksiBusy,
     sisaKoreksi: hitungKoreksi.sisa,
@@ -1461,11 +1570,17 @@ export function usePinjamanTab() {
     setAlasanPembatalan,
     setAlasanHapusBerjalan,
     setKonfirmasiSaldoAwalHapus,
+    setKonfirmasiPeriodeTertutup,
+    setAlasanPeriodeTertutup,
+    setKonfirmasiPeriodeTertutupHapus,
+    setAlasanPeriodeTertutupHapus,
     setTenorKoreksi,
     setMulaiKoreksi,
     setBungaKoreksi,
     setCatatanKoreksi,
     setAlasanKoreksi,
+    setKonfirmasiPeriodeTertutupKoreksi,
+    setAlasanPeriodeTertutupKoreksi,
     // aksi
     bukaWizard,
     tutupWizardMinta,

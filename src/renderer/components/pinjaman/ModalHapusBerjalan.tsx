@@ -11,11 +11,16 @@ export type ModalHapusBerjalanProps = {
   alasan: string;
   konfirmasiSaldoAwal: boolean;
   perluKonfirmasiSaldoAwal: boolean;
+  perluKonfirmasiPeriode: boolean;
+  konfirmasiPeriodeTertutup: boolean;
+  alasanPeriodeTertutup: string;
   err: string | null;
   busy: boolean;
   onTutup: () => void;
   onAlasan: (alasan: string) => void;
   onKonfirmasiSaldoAwal: (nilai: boolean) => void;
+  onKonfirmasiPeriodeTertutup: (nilai: boolean) => void;
+  onAlasanPeriodeTertutup: (alasan: string) => void;
   onSimpan: () => void;
 };
 
@@ -26,17 +31,23 @@ export function ModalHapusBerjalan({
   alasan,
   konfirmasiSaldoAwal,
   perluKonfirmasiSaldoAwal,
+  perluKonfirmasiPeriode,
+  konfirmasiPeriodeTertutup,
+  alasanPeriodeTertutup,
   err,
   busy,
   onTutup,
   onAlasan,
   onKonfirmasiSaldoAwal,
+  onKonfirmasiPeriodeTertutup,
+  onAlasanPeriodeTertutup,
   onSimpan,
 }: ModalHapusBerjalanProps) {
   const sisaPokokAwal = info?.sisa_pokok_awal ?? target.sisa_pokok_awal;
   const bolehSimpan =
     alasan.trim().length >= 5 &&
-    (!perluKonfirmasiSaldoAwal || konfirmasiSaldoAwal);
+    (!perluKonfirmasiSaldoAwal || konfirmasiSaldoAwal) &&
+    (!konfirmasiPeriodeTertutup || alasanPeriodeTertutup.trim().length >= 5);
   return (
     <Modal
       judul="Hapus pinjaman berjalan"
@@ -103,6 +114,44 @@ export function ModalHapusBerjalan({
               Koreksi Saldo Awal bila perlu.
             </span>
           </label>
+        )}
+        {(perluKonfirmasiPeriode || konfirmasiPeriodeTertutup) && (
+          <div className="space-y-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900">
+            <p className="font-semibold">Koreksi periode tertutup</p>
+            <p>
+              Tanggal mulai pinjaman ini berada di tahun yang sudah ditutup.
+              Penghapusan tidak membuat jurnal, tetapi laporan pinjaman
+              periode tertutup dapat berubah. Override ini dicatat di audit
+              PINJAMAN-PERIODE-TERTUTUP.
+            </p>
+            <label className="flex items-start gap-2">
+              <input
+                type="checkbox"
+                className="mt-0.5 h-4 w-4 rounded border-stone-400"
+                checked={konfirmasiPeriodeTertutup}
+                disabled={busy}
+                onChange={(e) => onKonfirmasiPeriodeTertutup(e.target.checked)}
+              />
+              <span>
+                Saya memang mengoreksi subledger pinjaman di tahun tertutup
+                dan memahami alasannya akan diaudit.
+              </span>
+            </label>
+            {konfirmasiPeriodeTertutup && (
+              <Field label="Alasan koreksi periode tertutup">
+                <TextArea
+                  value={alasanPeriodeTertutup}
+                  disabled={busy}
+                  placeholder="cth: pinjaman salah input, disetujui bendesa"
+                  onChange={(e) => onAlasanPeriodeTertutup(e.target.value)}
+                />
+              </Field>
+            )}
+            {konfirmasiPeriodeTertutup &&
+              alasanPeriodeTertutup.trim().length < 5 && (
+                <p className="text-helper text-amber-800">Minimal 5 karakter.</p>
+              )}
+          </div>
         )}
         <Field label="Alasan penghapusan">
           <TextArea

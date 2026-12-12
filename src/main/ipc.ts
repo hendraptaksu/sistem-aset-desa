@@ -136,6 +136,7 @@ import {
   validasiBentukKoreksiJadwalPinjaman,
   validasiBentukPinjamanMutasi,
   validasiBentukPinjamanRekonsiliasi,
+  validasiOpsiPeriodeTertutup,
   validasiBentukPinjamanSimpan,
   validasiBentukSaldoAwal,
   validasiBentukTransaksiInput,
@@ -1330,6 +1331,8 @@ export function registerIpc(deps: IpcDeps): void {
       if (k) return fail(k);
       const bentuk = validasiBentukPinjamanSimpan(input);
       if (!bentuk.ok) return fail(bentuk.error);
+      const periode = validasiOpsiPeriodeTertutup(opsi);
+      if (!periode.ok) return fail(periode.error);
 
       const konfirmasi =
         typeof opsi === 'object' &&
@@ -1340,6 +1343,10 @@ export function registerIpc(deps: IpcDeps): void {
       const hasil = simpanPinjamanLpd(deps.db(), bentuk.input, {
         konfirmasiPeringatan: konfirmasi,
         alasanPeringatan: bacaTeksOpsi(opsi, 'alasanPeringatan'),
+        // T-PJ15: override subledger BERJALAN hanya lewat field eksplisit.
+        konfirmasiPeriodeTertutup:
+          periode.input.konfirmasiPeriodeTertutup === true,
+        alasanPeriodeTertutup: periode.input.alasanPeriodeTertutup,
         // Pinjaman pencairan adalah transaksi baru; ikuti pintu input lain
         // yang mewajibkan saldo awal, kecuali operator sudah mengonfirmasi.
         wajibSaldoAwal: true,
@@ -1356,8 +1363,10 @@ export function registerIpc(deps: IpcDeps): void {
         const perluKonfirmasi =
           hasil.perluKonfirmasi &&
           (hasil.errors.length === 0 ||
-            hasil.errors.every((m) =>
-              m.includes('wajib disertai alasan minimal 5 karakter'),
+            hasil.errors.every(
+              (m) =>
+                m.includes('wajib disertai alasan minimal 5 karakter') ||
+                m.toLowerCase().includes('periode tertutup'),
             ));
         return fail(pesan, perluAlasan, perluKonfirmasi);
       }
@@ -1538,7 +1547,7 @@ export function registerIpc(deps: IpcDeps): void {
           pesanValidasi(hasil.errors) ||
           pesanValidasi(hasil.peringatan) ||
           'Pinjaman gagal dihapus.';
-        return fail(pesan);
+        return fail(pesan, false, hasil.perluKonfirmasi === true);
       }
       return ok({
         pinjaman_id: bentuk.input.id,
@@ -1563,7 +1572,7 @@ export function registerIpc(deps: IpcDeps): void {
           pesanValidasi(hasil.errors) ||
           pesanValidasi(hasil.peringatan) ||
           'Jadwal sisa pinjaman gagal dikoreksi.';
-        return fail(pesan);
+        return fail(pesan, false, hasil.perluKonfirmasi === true);
       }
       return ok({ pinjaman: hasil.pinjaman });
     } catch (e) {

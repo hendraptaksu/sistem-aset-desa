@@ -113,6 +113,9 @@ export type OpsiPostingApi = {
   alasanPeringatan?: string;
   /** AKT-07: backend wajib menolak alasan <5 karakter. */
   wajibAlasanPeringatan?: boolean;
+  /** T-PJ15: override subledger pinjaman BERJALAN di tahun tertutup. */
+  konfirmasiPeriodeTertutup?: boolean;
+  alasanPeriodeTertutup?: string;
   /** AKT-02: semua pintu input UI mengirim true. */
   wajibSaldoAwal?: boolean;
   /** Operator memilih "mulai tanpa saldo awal" pada sesi ini. */
@@ -198,6 +201,9 @@ export type OpsiBatalPinjamanApi = {
 export type KoreksiJadwalSisaPinjamanApi = {
   id: string;
   alasan: string;
+  /** T-PJ15: override bila baris yang diganti berada di tahun tertutup. */
+  konfirmasiPeriodeTertutup?: boolean;
+  alasanPeriodeTertutup?: string;
   jadwal: {
     ke: number;
     jatuh_tempo: string;
@@ -657,7 +663,12 @@ export const api = {
   pinjamanHapusBerjalan: (
     id: string,
     alasan: string,
-    opsi: { konfirmasiSaldoAwal?: boolean } = {},
+    opsi: {
+      konfirmasiSaldoAwal?: boolean;
+      /** T-PJ15: override bila tanggal_mulai pinjaman di tahun tertutup. */
+      konfirmasiPeriodeTertutup?: boolean;
+      alasanPeriodeTertutup?: string;
+    } = {},
   ) =>
     call<{
       pinjaman_id: string;

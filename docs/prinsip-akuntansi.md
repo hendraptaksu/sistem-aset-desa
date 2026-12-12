@@ -287,6 +287,21 @@ Modul pinjaman LPD memisahkan **jadwal** dari **jurnal**:
   kelebihan itu bisa juga berasal dari utang non-LPD, jadi peringatan periksa
   bukan vonis.
 
+- **Batas kunci periode untuk subledger pinjaman (T-PJ15).** Kunci periode
+  mengunci **jurnal** secara keras, bukan seluruh isi database. Tiga aksi
+  subledger pinjaman yang tidak membuat jurnal — mencatat pinjaman BERJALAN,
+  koreksi jadwal sisa, dan hapus pinjaman BERJALAN — **default-tolak** bila
+  tanggal acuannya berada di tahun tertutup. Operator hanya dapat melanjutkan
+  lewat konfirmasi eksplisit **koreksi periode tertutup** + alasan minimal 5
+  karakter, dan setiap override menulis audit `PINJAMAN-PERIODE-TERTUTUP`
+  dalam transaksi yang sama. Guard ini **tidak** mengubah jurnal, GL, atau
+  Saldo Awal 2050. Yang dijamin adalah **tidak ada perubahan senyap**, bukan
+  laporan periode tertutup yang immutable: Kartu Utang, daftar outstanding per
+  periode, dan atribusi 2050 dapat berubah dan harus dibaca bersama audit.
+  Jangan memalsukan `tanggal_mulai` untuk lolos guard; tanggal palsu merusak
+  jadwal dan membuat audit menyesatkan. Hash subledger per tahun (yang akan
+  memungkinkan perbandingan beku) sengaja ditunda ke skema v2/tiket terpisah.
+
 Rekonsiliasi 2050 vs jadwal bersifat baca-saja: membandingkan outstanding GL
 dari jurnal tertaut dengan sisa jadwal, tanpa koreksi otomatis dan tanpa
 menyimpan saldo. Batas, rumus, dan validasi input dijelaskan di `docs/skema.md`.
@@ -442,6 +457,12 @@ SHA-256 dari seluruh kepala + baris jurnal bertanggal tahun itu.
   `TUTUP-ULANG` yang sudah dikonfirmasi. Temuan integritas lain tetap
   memblokir kunci periode. Snapshot tidak pernah diubah otomatis; perbedaan bisa
   berasal dari koreksi setelah tutup atau data rusak.
+- **Cakupan snapshot hanya jurnal.** Hash dihitung dari `jurnal` +
+  `jurnal_baris`, bukan subledger pinjaman. Karena itu kunci periode tidak
+  menjadikan laporan pinjaman periode tertutup immutable; perubahan subledger
+  dijaga lewat guard default-tolak + audit `PINJAMAN-PERIODE-TERTUTUP`
+  (T-PJ15). Jangan mengklaim laporan lama dapat direproduksi persis dari
+  snapshot.
 
 ## 12. Audit: aktor, hash chain, dan threat model (T3.5)
 
