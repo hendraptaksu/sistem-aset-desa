@@ -60,6 +60,8 @@ import {
   batalkanPinjaman,
   getPinjaman,
   hapusPinjamanBerjalan,
+  infoKoreksiHeaderPinjaman,
+  koreksiHeaderPinjamanBerjalan,
   koreksiJadwalSisaPinjaman,
   listPinjamanBayar,
   laporanMutasiPinjaman,
@@ -133,6 +135,7 @@ import {
   validasiBentukPembatalanPinjaman,
   validasiBentukHapusPinjamanBerjalan,
   validasiBentukInfoHapusPinjaman,
+  validasiBentukKoreksiHeaderPinjaman,
   validasiBentukKoreksiJadwalPinjaman,
   validasiBentukPinjamanMutasi,
   validasiBentukPinjamanRekonsiliasi,
@@ -1575,6 +1578,51 @@ export function registerIpc(deps: IpcDeps): void {
         return fail(pesan, false, hasil.perluKonfirmasi === true);
       }
       return ok({ pinjaman: hasil.pinjaman });
+    } catch (e) {
+      return fail(pesanError(e, GAGAL_PINJAMAN));
+    }
+  });
+
+  // T-PJ11: angka baca-saja untuk modal koreksi header pinjaman BERJALAN.
+  // Handler ini tidak menulis apa pun; status 2050 dihitung dengan rumus
+  // rekonsiliasi yang sama agar surplus tidak disebut "cocok".
+  daftarkan('pinjaman:info-koreksi-header', (_e, input: unknown) => {
+    try {
+      const k = perluBuka();
+      if (k) return fail(k);
+      const bentuk = validasiBentukInfoHapusPinjaman(input);
+      if (!bentuk.ok) return fail(bentuk.error);
+      const info = infoKoreksiHeaderPinjaman(deps.db(), bentuk.input.id);
+      if (!info) return fail('Pinjaman tidak ditemukan.');
+      return ok(info);
+    } catch (e) {
+      return fail(pesanError(e, GAGAL_PINJAMAN));
+    }
+  });
+
+  // T-PJ11: koreksi sisa_pokok_awal/kreditur/catatan pinjaman BERJALAN yang
+  // sudah punya pembayaran. Guard lengkap (baris terkunci, total jadwal,
+  // outstanding, periode tertutup) ada di DB layer; tidak ada jurnal baru.
+  daftarkan('pinjaman:koreksi-header', (_e, input: unknown) => {
+    try {
+      const k = perluBuka();
+      if (k) return fail(k);
+      const bentuk = validasiBentukKoreksiHeaderPinjaman(input);
+      if (!bentuk.ok) return fail(bentuk.error);
+      const hasil = koreksiHeaderPinjamanBerjalan(deps.db(), bentuk.input);
+      if (!hasil.tersimpan || !hasil.pinjaman) {
+        const pesan =
+          pesanValidasi(hasil.errors) ||
+          pesanValidasi(hasil.peringatan) ||
+          'Header pinjaman gagal dikoreksi.';
+        return fail(pesan, false, hasil.perluKonfirmasi === true);
+      }
+      return ok({
+        pinjaman: hasil.pinjaman,
+        ringkasan: hasil.ringkasan,
+        perluKoreksi2050: hasil.perluKoreksi2050 === true,
+        peringatan: hasil.peringatan,
+      });
     } catch (e) {
       return fail(pesanError(e, GAGAL_PINJAMAN));
     }

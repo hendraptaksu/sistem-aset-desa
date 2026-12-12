@@ -254,6 +254,26 @@ export function bolehKoreksiJadwalSisa(
 }
 
 /**
+ * T-PJ11 — kelayakan tombol **Koreksi header**.
+ *
+ * Hanya untuk pinjaman BERJALAN (tanpa jurnal pencairan) yang masih AKTIF dan
+ * detail pembayarannya sudah termuat. Pembayaran aktif tanpa `angsuran_id`
+ * membuat alokasi header tidak dapat dipastikan, jadi tombol tidak ditampilkan;
+ * backend tetap menolaknya sebagai jaring pengaman.
+ */
+export function bolehKoreksiHeaderPinjaman(
+  pinjaman: Pinjaman,
+  pembayaran: PinjamanBayar[] | undefined,
+): boolean {
+  if (pinjamanDibatalkan(pinjaman)) return false;
+  if (pinjaman.jurnal_pencairan_id) return false;
+  if (pembayaran === undefined) return false;
+  if (pembayaran.some((p) => !p.dibatalkan && p.angsuran_id === null))
+    return false;
+  return true;
+}
+
+/**
  * Generator bantuan tabel koreksi: bagi sisa pokok rata ke Rupiah penuh, sisa
  * pembulatan di baris terakhir. Jatuh tempo baris pertama = tanggal yang
  * dipilih operator (bukan `tanggal_mulai` pinjaman), lalu maju satu bulan per

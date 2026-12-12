@@ -873,6 +873,114 @@ export function validasiBentukKoreksiJadwalPinjaman(
   };
 }
 
+export type BentukKoreksiHeaderPinjaman = {
+  id: string;
+  alasan: string;
+  sisaPokokBaru: number;
+  kreditur?: string;
+  catatan?: string;
+  jadwal?: {
+    ke: number;
+    jatuh_tempo: string;
+    pokok: number;
+    bunga: number;
+    catatan: string;
+  }[];
+  konfirmasiPeriodeTertutup?: boolean;
+  alasanPeriodeTertutup?: string;
+  konfirmasiUbahHeader?: boolean;
+};
+
+/**
+ * T-PJ11: normalisasi input `pinjaman:koreksi-header`. Validasi ini hanya
+ * memeriksa bentuk/tipe aman; guard bisnis (BERJALAN, baris terkunci, sisa
+ * pokok, total jadwal, outstanding, periode tertutup) tetap ditegakkan
+ * repository di main. `jadwal` opsional; bila ada, bentuk barisnya memakai
+ * aturan T-PJ08 yang sama.
+ */
+export function validasiBentukKoreksiHeaderPinjaman(
+  nilai: unknown,
+): HasilBentuk<BentukKoreksiHeaderPinjaman> {
+  if (!objek(nilai))
+    return { ok: false, error: 'Data koreksi header pinjaman tidak lengkap.' };
+  const id = teksOpsional(nilai.id, 'ID pinjaman', 200);
+  if (!id.ok) return id;
+  if (!id.nilai)
+    return { ok: false, error: 'Pinjaman yang dikoreksi wajib dipilih.' };
+
+  const alasan = teksOpsional(nilai.alasan, 'Alasan koreksi', 1000);
+  if (!alasan.ok) return alasan;
+  if (alasan.nilai.length < 5)
+    return { ok: false, error: 'Alasan koreksi wajib diisi minimal 5 karakter.' };
+
+  const sisaPokokBaru = nilai.sisaPokokBaru;
+  if (
+    typeof sisaPokokBaru !== 'number' ||
+    !Number.isSafeInteger(sisaPokokBaru) ||
+    sisaPokokBaru <= 0
+  )
+    return {
+      ok: false,
+      error: 'Sisa pokok baru harus bilangan bulat lebih dari 0 (satuan sen).',
+    };
+
+  const kreditur = teksOpsional(nilai.kreditur, 'Nama kreditur', 200);
+  if (!kreditur.ok) return kreditur;
+  if (
+    nilai.kreditur !== undefined &&
+    nilai.kreditur !== null &&
+    !kreditur.nilai
+  )
+    return { ok: false, error: 'Nama kreditur tidak boleh kosong.' };
+
+  const catatan = teksOpsional(nilai.catatan, 'Catatan pinjaman', 1000);
+  if (!catatan.ok) return catatan;
+
+  if (
+    nilai.konfirmasiUbahHeader !== undefined &&
+    typeof nilai.konfirmasiUbahHeader !== 'boolean'
+  )
+    return {
+      ok: false,
+      error: 'Konfirmasi ubah header harus bernilai true/false.',
+    };
+
+  const periode = bacaKonfirmasiPeriodeTertutup(nilai);
+  if (!periode.ok) return periode;
+
+  let jadwal: BentukKoreksiHeaderPinjaman['jadwal'];
+  if (nilai.jadwal !== undefined && nilai.jadwal !== null) {
+    const bentukJadwal = validasiBentukKoreksiJadwalPinjaman({
+      id: id.nilai,
+      alasan: alasan.nilai,
+      jadwal: nilai.jadwal,
+      ...periode.input,
+    });
+    if (!bentukJadwal.ok) return bentukJadwal;
+    jadwal = bentukJadwal.input.jadwal;
+  }
+
+  return {
+    ok: true,
+    input: {
+      id: id.nilai,
+      alasan: alasan.nilai,
+      sisaPokokBaru,
+      ...(nilai.kreditur !== undefined && nilai.kreditur !== null
+        ? { kreditur: kreditur.nilai }
+        : {}),
+      ...(nilai.catatan !== undefined && nilai.catatan !== null
+        ? { catatan: catatan.nilai }
+        : {}),
+      ...(jadwal ? { jadwal } : {}),
+      ...periode.input,
+      ...(nilai.konfirmasiUbahHeader === true
+        ? { konfirmasiUbahHeader: true }
+        : {}),
+    },
+  };
+}
+
 // ---------------------------------------------------------------------------
 // Bentuk filter kartu hutang / mutasi pinjaman LPD (DB-16e)
 // ---------------------------------------------------------------------------

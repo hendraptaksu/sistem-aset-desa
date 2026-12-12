@@ -406,12 +406,56 @@ Batasan yang perlu dipahami:
 - Setiap koreksi dicatat sebagai audit `PINJAMAN-JADWAL-KOREKSI` beserta alasan
   dan snapshot jadwal sebelum/sesudah.
 
+#### Mengoreksi header pinjaman berjalan setelah pembayaran
+
+Gunakan tombol **Koreksi header** di halaman detail bila **sisa pokok awal**,
+kreditur, atau catatan pinjaman **Sudah berjalan** ternyata salah ketik,
+termasuk setelah ada pembayaran (aktif, sebagian, maupun yang sudah
+dibatalkan). Tombol ini hanya muncul untuk pinjaman BERJALAN yang masih AKTIF.
+
+1. Buka detail pinjaman, lalu klik **Koreksi header**.
+2. Periksa angka **sisa pokok awal sekarang**, **outstanding**, **GL 2050**,
+   **Saldo Awal 2050**, dan **proyeksi selisih** yang ditampilkan modal.
+3. Isi **sisa pokok awal baru**. Nilainya wajib lebih dari 0, tidak melebihi
+   `pokok_awal`, dan tidak lebih kecil dari total pokok yang sudah dibayar
+   aktif. `pokok_awal` dan tanggal mulai **tidak** dapat diubah dari modal ini.
+4. Bila sisa pokok berubah, modal meminta **jadwal pengganti** untuk seluruh
+   baris yang belum terkunci. Total pokok baris pengganti wajib sama dengan
+   `sisa baru − total pokok baris terkunci`. Baris yang sudah pernah menerima
+   pembayaran (termasuk yang dibatalkan) ditampilkan read-only dan tidak
+   berubah. Gunakan **Isi tabel dari tenor** atau edit tabel manual.
+5. Isi **alasan koreksi** minimal 5 karakter. Bila ada pembayaran aktif, atau
+   baris pengganti hanya berupa bunga (pokok 0), centang konfirmasi ubah
+   header sebelum menyimpan.
+6. Klik **Simpan koreksi header**.
+
+Batas yang perlu dipahami:
+
+- Koreksi header **tidak** membuat, mengubah, atau menghapus jurnal dan
+  catatan pembayaran. Akun `2050` dan Saldo Awal juga tidak disentuh.
+- Total pokok seluruh baris jadwal setelah koreksi selalu sama dengan
+  `sisa_pokok_awal` baru. Bila seluruh baris sudah terkunci, koreksi hanya
+  boleh bila total pokok baris terkunci sama dengan sisa baru; bila tidak,
+  hubungi akuntan pendamping.
+- Bila outstanding pokok menjadi 0 tetapi masih ada bunga jadwal yang belum
+  lunas, aplikasi menolak jalur ini. Koreksi header hanya untuk pokok;
+  selesaikan bunga lewat pembayaran/koreksi jadwal bunga dan mintakan arahan
+  akuntan.
+- Setelah header berubah, **GL 2050 bisa tidak lagi sama** dengan total
+  outstanding pinjaman. Modal menampilkan status **Perlu koreksi 2050** dan
+  selisihnya. Selesaikan lewat **Wizard Koreksi Saldo Awal** (jalur resmi
+  `koreksiSaldoAwal` dengan guard rekonsiliasi); jangan mengedit jurnal atau
+  membuat jurnal koreksi “karangan”.
+- Setiap koreksi dicatat sebagai audit `PINJAMAN-KOREKSI-HEADER` beserta
+  snapshot header/jadwal, outstanding lama/baru, GL 2050, Saldo Awal 2050,
+  selisih, dan status perlu koreksi 2050.
+
 #### Batas kunci periode untuk pinjaman
 
 Kunci periode menolak **jurnal** baru di tahun yang sudah ditutup. Aksi
 subledger pinjaman yang tidak membuat jurnal — mencatat pinjaman **Sudah
-berjalan**, **Koreksi jadwal sisa**, dan **Hapus pinjaman berjalan** — tidak
-dikunci keras, tetapi juga tidak boleh berubah diam-diam:
+berjalan**, **Koreksi jadwal sisa**, **Koreksi header**, dan **Hapus pinjaman
+berjalan** — tidak dikunci keras, tetapi juga tidak boleh berubah diam-diam:
 
 - Bila tanggal acuan aksi berada di tahun tertutup, aplikasi **menolak** lebih
   dulu. Operator harus mencentang **koreksi periode tertutup** dan mengisi

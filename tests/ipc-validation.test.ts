@@ -21,6 +21,7 @@ import {
   validasiBentukPanjarClose,
   validasiBentukPanjarSerah,
   validasiBentukPembatalanPertanggungjawabanPanjar,
+  validasiBentukKoreksiHeaderPinjaman,
   validasiBentukSaldoAwal,
   validasiBentukTransaksiInput,
   validasiCutoffLaporan,
@@ -903,6 +904,134 @@ describe('AUD2-03 — validasi bentuk koreksi pertanggungjawaban panjar', () => 
     ];
     for (const [nilai, pola] of cases) {
       const hasil = validasiBentukPembatalanPertanggungjawabanPanjar(nilai);
+      expect(hasil.ok, String(nilai)).toBe(false);
+      if (!hasil.ok) expect(hasil.error).toMatch(pola);
+    }
+  });
+});
+
+describe('T-PJ11 — validasi bentuk koreksi header pinjaman', () => {
+  it('menerima input lengkap dan meneruskan field opsional yang dikenal', () => {
+    const hasil = validasiBentukKoreksiHeaderPinjaman({
+      id: 'p-1',
+      alasan: 'Salah ketik sisa pokok saat input',
+      sisaPokokBaru: 9_000_000,
+      kreditur: 'LPD Baru',
+      catatan: 'catatan baru',
+      konfirmasiPeriodeTertutup: true,
+      alasanPeriodeTertutup: 'disetujui bendesa',
+      konfirmasiUbahHeader: true,
+      jadwal: [
+        {
+          ke: 2,
+          jatuh_tempo: '2026-02-01',
+          pokok: 1_000_000,
+          bunga: 50_000,
+          catatan: 'baris',
+        },
+      ],
+      propertiTidakDikenal: 'diabaikan',
+    });
+    expect(hasil.ok).toBe(true);
+    if (hasil.ok)
+      expect(hasil.input).toEqual({
+        id: 'p-1',
+        alasan: 'Salah ketik sisa pokok saat input',
+        sisaPokokBaru: 9_000_000,
+        kreditur: 'LPD Baru',
+        catatan: 'catatan baru',
+        konfirmasiPeriodeTertutup: true,
+        alasanPeriodeTertutup: 'disetujui bendesa',
+        konfirmasiUbahHeader: true,
+        jadwal: [
+          {
+            ke: 2,
+            jatuh_tempo: '2026-02-01',
+            pokok: 1_000_000,
+            bunga: 50_000,
+            catatan: 'baris',
+          },
+        ],
+      });
+  });
+
+  it('menerima input minimal tanpa jadwal dan field opsional', () => {
+    const hasil = validasiBentukKoreksiHeaderPinjaman({
+      id: 'p-1',
+      alasan: 'Salah ketik sisa pokok',
+      sisaPokokBaru: 1_000_000,
+    });
+    expect(hasil.ok).toBe(true);
+    if (hasil.ok)
+      expect(hasil.input).toEqual({
+        id: 'p-1',
+        alasan: 'Salah ketik sisa pokok',
+        sisaPokokBaru: 1_000_000,
+      });
+  });
+
+  it('menolak bentuk yang tidak aman', () => {
+    const cases: [unknown, RegExp][] = [
+      [null, /tidak lengkap/i],
+      [{}, /wajib dipilih/i],
+      [
+        { id: 'p-1', alasan: 'sala', sisaPokokBaru: 1_000_000 },
+        /minimal 5/i,
+      ],
+      [
+        { id: 'p-1', alasan: 'Alasan valid', sisaPokokBaru: 0 },
+        /lebih dari 0/i,
+      ],
+      [
+        { id: 'p-1', alasan: 'Alasan valid', sisaPokokBaru: 1.5 },
+        /bilangan bulat/i,
+      ],
+      [
+        {
+          id: 'p-1',
+          alasan: 'Alasan valid',
+          sisaPokokBaru: 1_000_000,
+          kreditur: '   ',
+        },
+        /kreditur.*kosong/i,
+      ],
+      [
+        {
+          id: 'p-1',
+          alasan: 'Alasan valid',
+          sisaPokokBaru: 1_000_000,
+          konfirmasiUbahHeader: 'ya',
+        },
+        /true\/false/i,
+      ],
+      [
+        {
+          id: 'p-1',
+          alasan: 'Alasan valid',
+          sisaPokokBaru: 1_000_000,
+          jadwal: [
+            {
+              ke: 1,
+              jatuh_tempo: '2026-02-01',
+              pokok: -1,
+              bunga: 0,
+            },
+          ],
+        },
+        /pokok/i,
+      ],
+      [
+        {
+          id: 'p-1',
+          alasan: 'Alasan valid',
+          sisaPokokBaru: 1_000_000,
+          jadwal: [],
+        },
+        /minimal satu baris/i,
+      ],
+    ];
+    for (const [nilai, pola] of cases) {
+      const hasil = validasiBentukKoreksiHeaderPinjaman(nilai);
       expect(hasil.ok, String(nilai)).toBe(false);
       if (!hasil.ok) expect(hasil.error).toMatch(pola);
     }

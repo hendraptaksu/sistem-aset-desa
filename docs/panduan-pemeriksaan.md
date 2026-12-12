@@ -340,8 +340,8 @@ Buka **Pengaturan → Riwayat Audit**.
 - Aksi penting yang harus muncul: pembuatan jurnal, `REVERSAL`,
   `KOREKSI-ISI-ULANG`, `KOREKSI-SALDO-AWAL`, `TUTUP`/`TUTUP-ULANG`,
   `SALDO-AWAL`, `PANJAR`/`PANJAR-BATAL`, `PINJAMAN-JADWAL-KOREKSI`,
-  `PINJAMAN-PERIODE-TERTUTUP`, `BACKUP`/`RESTORE`, dan perubahan
-  `PENGATURAN`.
+  `PINJAMAN-KOREKSI-HEADER`, `PINJAMAN-PERIODE-TERTUTUP`,
+  `BACKUP`/`RESTORE`, dan perubahan `PENGATURAN`.
 - Audit tidak pernah menyimpan PIN, salt, atau hash PIN.
 
 **Cara membaca `PINJAMAN-JADWAL-KOREKSI <id>`.** Aksi ini menandai koreksi
@@ -361,6 +361,25 @@ Periksa bahwa:
 Baris yang sudah pernah menerima pembayaran (termasuk pembayaran yang
 dibatalkan) harus tetap ada dengan `id` yang sama di kedua snapshot. Bila tidak,
 itu bukan koreksi rencana yang sah dan perlu diperiksa lebih lanjut.
+
+**Cara membaca `PINJAMAN-KOREKSI-HEADER <id>`.** Aksi ini menandai koreksi
+**header** pinjaman BERJALAN: `sisa_pokok_awal`, `kreditur`, dan/atau `catatan`.
+`pokok_awal` dan `tanggal_mulai` tidak diubah. `data_lama_json` memuat
+`header` (kreditur, catatan, pokok awal, sisa pokok awal, tanggal mulai,
+tenor), `jadwal` sebelum koreksi, `outstanding` lama, `gl_2050`, dan
+`saldo_awal_2050`. `data_baru_json` memuat snapshot yang sama sesudah koreksi
+ditambah `outstanding_pinjaman`, `selisih`, dan `perlu_koreksi_2050`. Periksa:
+
+- total pokok seluruh baris `jadwal` sesudah koreksi = `header.sisa_pokok_awal`
+  baru;
+- `pokok_awal` dan `tanggal_mulai` tetap sama di kedua snapshot;
+- baris yang punya `pinjaman_bayar` (termasuk yang dibatalkan) tetap ada dengan
+  `id` yang sama; tidak ada baris terkunci yang hilang/diganti;
+- `gl_2050` sama sebelum/sesudah koreksi — header tidak membuat jurnal baru;
+- `selisih` adalah `gl_2050 − outstanding_pinjaman`. Bila tidak 0,
+  `perlu_koreksi_2050` bernilai `true`; kelebihan/kekurangan 2050 harus
+  diselesaikan lewat **Wizard Koreksi Saldo Awal**, bukan dengan mengedit
+  jurnal. Jangan menyatakan “cocok” hanya karena GL 2050 lebih besar.
 
 **Cara membaca `PINJAMAN-HAPUS <id>`.** Aksi ini menandai hard delete pinjaman
 mode BERJALAN yang belum tersentuh pembayaran/jurnal. Snapshot di
@@ -384,7 +403,8 @@ dari utang non-LPD, jadi cocokkan dengan daftar utang sebelum menyimpulkan.
 
 **Cara membaca `PINJAMAN-PERIODE-TERTUTUP <id>`.** Aksi ini menandai override
 operator untuk aksi **subledger** pinjaman yang tidak membuat jurnal — mencatat
-pinjaman BERJALAN, koreksi jadwal sisa, atau hapus pinjaman berjalan — padahal
+pinjaman BERJALAN, koreksi jadwal sisa, koreksi header, atau hapus pinjaman
+berjalan — padahal
 tanggal acuannya berada di tahun yang sudah ditutup. Kolom alasan berisi alasan
 koreksi periode tertutup (minimal 5 karakter). `data_lama_json` memuat `aksi`,
 `tahun_acuan`, `tanggal_acuan`, `tanggal_mulai`, dan `nilai_lama` (null untuk

@@ -271,6 +271,22 @@ Modul pinjaman LPD memisahkan **jadwal** dari **jurnal**:
   `sisa_pokok_awal`. Setiap koreksi menulis audit `PINJAMAN-JADWAL-KOREKSI`
   berisi alasan dan snapshot jadwal sebelum/sesudah dalam transaksi yang sama.
 
+- **Koreksi header pinjaman BERJALAN (T-PJ11) tidak mengubah jurnal.**
+  `sisa_pokok_awal`, `kreditur`, dan `catatan` boleh dikoreksi setelah ada
+  pembayaran, tetapi `pokok_awal` dan `tanggal_mulai` tidak diubah di v1.
+  Baris yang sudah punya `pinjaman_bayar` (termasuk batal) tetap dan tidak
+  boleh dihapus; baris pengganti hanya berada di akhir jadwal. Total pokok
+  seluruh baris jadwal setelah koreksi wajib sama dengan `sisa_pokok_awal`
+  baru. Jurnal, `pinjaman_bayar`, akun 2050, dan Saldo Awal **tidak disentuh**,
+  sehingga GL 2050 dapat menjadi tidak sama dengan total outstanding pinjaman;
+  hasil koreksi menandai `perlu_koreksi_2050` dan operator wajib memakai jalur
+  resmi **Wizard Koreksi Saldo Awal** (`koreksiSaldoAwal`) dengan guard
+  rekonsiliasi. Aplikasi tidak boleh membuat jurnal koreksi “karangan” atau
+  mengubah ekuitas. Bila outstanding pokok 0 tetapi bunga jadwal belum lunas,
+  jalur ini ditolak. Audit `PINJAMAN-KOREKSI-HEADER` menyimpan snapshot header
+  dan jadwal sebelum/sesudah, outstanding lama/baru, GL/Saldo Awal 2050,
+  selisih, dan status perlu koreksi 2050.
+
 - **Batas hard delete pinjaman BERJALAN (T-PJ01/T-PJ09).** Hapus permanen
   hanya untuk pinjaman mode BERJALAN yang belum punya pembayaran (termasuk
   yang dibatalkan) maupun jurnal. Aksi ini menghapus baris `pinjaman` +
@@ -290,7 +306,8 @@ Modul pinjaman LPD memisahkan **jadwal** dari **jurnal**:
 - **Batas kunci periode untuk subledger pinjaman (T-PJ15).** Kunci periode
   mengunci **jurnal** secara keras, bukan seluruh isi database. Tiga aksi
   subledger pinjaman yang tidak membuat jurnal — mencatat pinjaman BERJALAN,
-  koreksi jadwal sisa, dan hapus pinjaman BERJALAN — **default-tolak** bila
+  koreksi jadwal sisa, koreksi header, dan hapus pinjaman BERJALAN —
+  **default-tolak** bila
   tanggal acuannya berada di tahun tertutup. Operator hanya dapat melanjutkan
   lewat konfirmasi eksplisit **koreksi periode tertutup** + alasan minimal 5
   karakter, dan setiap override menulis audit `PINJAMAN-PERIODE-TERTUTUP`

@@ -13,6 +13,7 @@ import {
   isPerluAlasan,
   isPerluKonfirmasi,
   type InfoHapusBerjalanApi,
+  type InfoKoreksiHeaderPinjamanApi,
   type ModePinjamanApi,
 } from '../../lib/api.js';
 import {
@@ -27,6 +28,7 @@ import {
   alasanLangkahJadwal,
   barisBaru,
   batasPeriodeMutasi,
+  bolehKoreksiHeaderPinjaman,
   bolehKoreksiJadwalSisa,
   buatJadwalKoreksiOtomatis,
   formBerisiData,
@@ -181,6 +183,33 @@ export function usePinjamanTab() {
   const [koreksiErr, setKoreksiErr] = useState<string | null>(null);
   const [koreksiBusy, setKoreksiBusy] = useState(false);
   const koreksiBusyRef = useRef(false);
+  // T-PJ11: koreksi header (sisa_pokok_awal/kreditur/catatan) pinjaman
+  // BERJALAN yang sudah punya pembayaran. Angka 2050 dimuat baca-saja.
+  const [targetKoreksiHeader, setTargetKoreksiHeader] =
+    useState<Pinjaman | null>(null);
+  const [infoKoreksiHeader, setInfoKoreksiHeader] =
+    useState<InfoKoreksiHeaderPinjamanApi | null>(null);
+  const [infoKoreksiHeaderBusy, setInfoKoreksiHeaderBusy] = useState(false);
+  const infoKoreksiHeaderRef = useRef<string | null>(null);
+  const [sisaPokokHeader, setSisaPokokHeader] = useState(0);
+  const [krediturHeader, setKrediturHeader] = useState('');
+  const [catatanHeader, setCatatanHeader] = useState('');
+  const [alasanHeader, setAlasanHeader] = useState('');
+  const [jadwalHeader, setJadwalHeader] = useState<BarisJadwal[]>([]);
+  const [tenorHeader, setTenorHeader] = useState('1');
+  const [mulaiHeader, setMulaiHeader] = useState('');
+  const [bungaHeader, setBungaHeader] = useState(0);
+  const [catatanBarisHeader, setCatatanBarisHeader] = useState('');
+  const [perluKonfirmasiPeriodeHeader, setPerluKonfirmasiPeriodeHeader] =
+    useState(false);
+  const [konfirmasiPeriodeTertutupHeader, setKonfirmasiPeriodeTertutupHeader] =
+    useState(false);
+  const [alasanPeriodeTertutupHeader, setAlasanPeriodeTertutupHeader] =
+    useState('');
+  const [konfirmasiUbahHeader, setKonfirmasiUbahHeader] = useState(false);
+  const [koreksiHeaderErr, setKoreksiHeaderErr] = useState<string | null>(null);
+  const [koreksiHeaderBusy, setKoreksiHeaderBusy] = useState(false);
+  const koreksiHeaderBusyRef = useRef(false);
   /**
    * UI-A12: alasan pembatalan tinggal di state tab dan tidak dibuang saat
    * modal ditutup lewat latar/Escape/Tutup. Ref ini mengingat target terakhir
@@ -268,7 +297,12 @@ export function usePinjamanTab() {
   // selama simpan pinjaman, bayar angsuran, atau pembatalan berjalan, aksi
   // daftar mati dengan alasan jelas, bukan diabaikan diam-diam.
   const sibukAksiDaftar =
-    busy || bayarBusy || batalBusy || hapusBerjalanBusy || koreksiBusy;
+    busy ||
+    bayarBusy ||
+    batalBusy ||
+    hapusBerjalanBusy ||
+    koreksiBusy ||
+    koreksiHeaderBusy;
   // T-PJ08: angka turunan untuk modal koreksi (baris terkunci + sisa).
   const pembayaranKoreksi = targetKoreksiJadwal
     ? pembayaran[targetKoreksiJadwal.id]
@@ -283,6 +317,34 @@ export function usePinjamanTab() {
   const tanggalMinKoreksi = targetKoreksiJadwal
     ? tanggalMinimalKoreksi(targetKoreksiJadwal, pembayaranKoreksi)
     : tanggalLokal();
+  // T-PJ11: angka turunan modal koreksi header.
+  const pembayaranHeader = targetKoreksiHeader
+    ? pembayaran[targetKoreksiHeader.id]
+    : undefined;
+  const hitungHeader = targetKoreksiHeader
+    ? hitungSisaKoreksi(targetKoreksiHeader, pembayaranHeader)
+    : { sisa: 0, terkunci: [] as PinjamanAngsuran[] };
+  const totalPokokTerkunciHeader = hitungHeader.terkunci.reduce(
+    (s, a) => s + a.pokok,
+    0,
+  );
+  const keAwalHeader = hitungHeader.terkunci.reduce(
+    (maks, a) => Math.max(maks, a.ke),
+    0,
+  );
+  const sisaPenggantiHeader = Math.max(
+    0,
+    sisaPokokHeader - totalPokokTerkunciHeader,
+  );
+  const perluJadwalHeader =
+    Boolean(infoKoreksiHeader) &&
+    (infoKoreksiHeader?.jumlah_baris_dapat_diganti ?? 0) > 0 &&
+    sisaPokokHeader !== (infoKoreksiHeader?.sisa_pokok_awal ?? 0);
+  const perluKonfirmasiUbahHeader =
+    (infoKoreksiHeader?.ada_pembayaran_aktif ?? false) ||
+    (perluJadwalHeader &&
+      (infoKoreksiHeader?.jumlah_baris_dapat_diganti ?? 0) > 0 &&
+      sisaPenggantiHeader === 0);
   // UI-A24: flag dirty tab adalah derivasi isi form, bukan status yang diset
   // manual di banyak titik. Form pinjaman utama dihitung dari field-fieldnya
   // (formBerisiData); form bayar ikut dihitung hanya saat operator mengubah
@@ -1340,6 +1402,261 @@ export function usePinjamanTab() {
     }
   }
 
+  // T-PJ11 — koreksi header pinjaman BERJALAN setelah pembayaran.
+  function bukaKoreksiHeader(p: Pinjaman): void {
+    if (!bolehKoreksiHeaderPinjaman(p, pembayaran[p.id])) return;
+    const { terkunci } = hitungSisaKoreksi(p, pembayaran[p.id]);
+    const idTerkunci = new Set(terkunci.map((a) => a.id));
+    const barisLama = (p.angsuran ?? [])
+      .filter((a) => !idTerkunci.has(a.id))
+      .map((a) => ({
+        ke: a.ke,
+        jatuh_tempo: a.jatuh_tempo,
+        pokok: a.pokok,
+        bunga: a.bunga,
+        catatan: a.catatan,
+      }));
+    setTargetKoreksiHeader(p);
+    setInfoKoreksiHeader(null);
+    setSisaPokokHeader(p.sisa_pokok_awal);
+    setKrediturHeader(p.kreditur);
+    setCatatanHeader(p.catatan);
+    setAlasanHeader('');
+    setJadwalHeader(barisLama);
+    setTenorHeader(String(barisLama.length || 1));
+    setMulaiHeader(
+      barisLama[0]?.jatuh_tempo || tambahBulanUtc(tanggalLokal(), 1),
+    );
+    setBungaHeader(barisLama[0]?.bunga ?? 0);
+    setCatatanBarisHeader('');
+    setPerluKonfirmasiPeriodeHeader(false);
+    setKonfirmasiPeriodeTertutupHeader(false);
+    setAlasanPeriodeTertutupHeader('');
+    setKonfirmasiUbahHeader(false);
+    setKoreksiHeaderErr(null);
+    infoKoreksiHeaderRef.current = p.id;
+    setInfoKoreksiHeaderBusy(true);
+    void (async () => {
+      try {
+        const info = await api.pinjamanInfoKoreksiHeader(p.id);
+        if (infoKoreksiHeaderRef.current === p.id)
+          setInfoKoreksiHeader(info);
+      } catch (e) {
+        if (infoKoreksiHeaderRef.current === p.id)
+          setKoreksiHeaderErr(
+            `Gagal memuat angka header/2050: ${pesanError(e)}`,
+          );
+      } finally {
+        if (infoKoreksiHeaderRef.current === p.id)
+          setInfoKoreksiHeaderBusy(false);
+      }
+    })();
+  }
+
+  function tutupKoreksiHeader(): void {
+    if (koreksiHeaderBusy) return;
+    infoKoreksiHeaderRef.current = null;
+    setTargetKoreksiHeader(null);
+    setInfoKoreksiHeader(null);
+    setInfoKoreksiHeaderBusy(false);
+    setKonfirmasiUbahHeader(false);
+    setPerluKonfirmasiPeriodeHeader(false);
+    setKonfirmasiPeriodeTertutupHeader(false);
+    setAlasanPeriodeTertutupHeader('');
+    setKoreksiHeaderErr(null);
+  }
+
+  function ubahJadwalHeader(i: number, patch: Partial<BarisJadwal>): void {
+    setJadwalHeader((rows) =>
+      rows.map((r, j) => (j === i ? { ...r, ...patch } : r)),
+    );
+    setKoreksiHeaderErr(null);
+  }
+
+  function tambahJadwalHeader(): void {
+    setJadwalHeader((rows) => {
+      const ke =
+        rows.reduce((maks, r) => Math.max(maks, r.ke), keAwalHeader) + 1;
+      const tanggal =
+        rows[rows.length - 1]?.jatuh_tempo ||
+        mulaiHeader ||
+        tambahBulanUtc(tanggalLokal(), 1);
+      return [...rows, barisBaru(ke, tanggal)];
+    });
+    setKoreksiHeaderErr(null);
+  }
+
+  function hapusJadwalHeader(i: number): void {
+    setJadwalHeader((rows) => rows.filter((_, j) => j !== i));
+    setKoreksiHeaderErr(null);
+  }
+
+  function terapkanJadwalHeaderOtomatis(): void {
+    setKoreksiHeaderErr(null);
+    if (!targetKoreksiHeader || !infoKoreksiHeader) return;
+    try {
+      const rows = buatJadwalKoreksiOtomatis({
+        sisa: sisaPenggantiHeader,
+        tenor: Number(tenorHeader),
+        jatuhTempoPertama: mulaiHeader,
+        bunga: bungaHeader,
+        keAwal: keAwalHeader,
+      }).map((r) => ({ ...r, catatan: catatanBarisHeader.trim() }));
+      setJadwalHeader(rows);
+    } catch (e) {
+      setKoreksiHeaderErr(pesanError(e));
+    }
+  }
+
+  async function simpanKoreksiHeader(): Promise<void> {
+    if (!targetKoreksiHeader || koreksiHeaderBusyRef.current) return;
+    const id = targetKoreksiHeader.id;
+    const info = infoKoreksiHeader;
+    const alasan = alasanHeader.trim();
+    setKoreksiHeaderErr(null);
+    if (!bolehKoreksiHeaderPinjaman(targetKoreksiHeader, pembayaran[id])) {
+      setKoreksiHeaderErr(
+        'Header pinjaman ini tidak dapat dikoreksi. Muat ulang detail lalu ' +
+          'periksa status pembayaran dan jurnal pencairan.',
+      );
+      return;
+    }
+    if (!info) {
+      setKoreksiHeaderErr(
+        'Angka header/2050 belum termuat. Tutup modal lalu buka ulang.',
+      );
+      return;
+    }
+    if (alasan.length < 5) {
+      setKoreksiHeaderErr('Alasan koreksi wajib diisi minimal 5 karakter.');
+      return;
+    }
+    if (!Number.isSafeInteger(sisaPokokHeader) || sisaPokokHeader <= 0) {
+      setKoreksiHeaderErr(
+        'Sisa pokok baru wajib bilangan bulat lebih dari 0.',
+      );
+      return;
+    }
+    if (sisaPokokHeader > info.pokok_awal) {
+      setKoreksiHeaderErr(
+        `Sisa pokok baru tidak boleh melebihi pokok awal (${formatRp(info.pokok_awal)}).`,
+      );
+      return;
+    }
+    if (!krediturHeader.trim()) {
+      setKoreksiHeaderErr('Nama kreditur tidak boleh kosong.');
+      return;
+    }
+    const outstandingBaru =
+      sisaPokokHeader - info.total_pokok_dibayar_aktif;
+    if (outstandingBaru < 0) {
+      setKoreksiHeaderErr(
+        'Sisa pokok baru lebih kecil dari total pokok pembayaran aktif; ' +
+          'outstanding tidak boleh negatif.',
+      );
+      return;
+    }
+    const alasanPeriode = alasanPeriodeTertutupHeader.trim();
+    if (konfirmasiPeriodeTertutupHeader && alasanPeriode.length < 5) {
+      setKoreksiHeaderErr(
+        'Alasan koreksi periode tertutup wajib diisi minimal 5 karakter.',
+      );
+      return;
+    }
+    if (perluKonfirmasiUbahHeader && !konfirmasiUbahHeader) {
+      setKoreksiHeaderErr(
+        'Centang konfirmasi ubah header: pinjaman sudah memiliki pembayaran ' +
+          'dan/atau baris pengganti hanya berupa bunga.',
+      );
+      return;
+    }
+    if (perluJadwalHeader) {
+      const salah = validasiJadwalKoreksi({
+        jadwal: jadwalHeader,
+        sisa: sisaPenggantiHeader,
+        keAwal: keAwalHeader,
+        tanggalMinimal: tanggalMinimalKoreksi(
+          targetKoreksiHeader,
+          pembayaran[id],
+        ),
+      });
+      if (salah) {
+        setKoreksiHeaderErr(salah);
+        return;
+      }
+    }
+
+    koreksiHeaderBusyRef.current = true;
+    setKoreksiHeaderBusy(true);
+    try {
+      const r = await api.pinjamanKoreksiHeader({
+        id,
+        alasan,
+        sisaPokokBaru: sisaPokokHeader,
+        ...(krediturHeader.trim() !== info.kreditur
+          ? { kreditur: krediturHeader.trim() }
+          : {}),
+        ...(catatanHeader.trim() !== info.catatan
+          ? { catatan: catatanHeader.trim() }
+          : {}),
+        ...(perluJadwalHeader
+          ? {
+              jadwal: jadwalHeader.map((row) => ({
+                ke: row.ke,
+                jatuh_tempo: row.jatuh_tempo,
+                pokok: row.pokok,
+                bunga: row.bunga,
+                catatan: row.catatan.trim(),
+              })),
+            }
+          : {}),
+        ...(konfirmasiPeriodeTertutupHeader
+          ? {
+              konfirmasiPeriodeTertutup: true,
+              alasanPeriodeTertutup: alasanPeriode,
+            }
+          : {}),
+        ...(konfirmasiUbahHeader
+          ? { konfirmasiUbahHeader: true }
+          : {}),
+      });
+      infoKoreksiHeaderRef.current = null;
+      setTargetKoreksiHeader(null);
+      setInfoKoreksiHeader(null);
+      setInfoKoreksiHeaderBusy(false);
+      setAlasanHeader('');
+      setKonfirmasiUbahHeader(false);
+      setPerluKonfirmasiPeriodeHeader(false);
+      setKonfirmasiPeriodeTertutupHeader(false);
+      setAlasanPeriodeTertutupHeader('');
+      setKoreksiHeaderErr(null);
+      const pesan2050 = r.perluKoreksi2050
+        ? ' GL 2050 belum cocok dengan total outstanding pinjaman; selesaikan ' +
+          'lewat Wizard Koreksi Saldo Awal (jangan mengedit jurnal).'
+        : ' GL 2050 dan total outstanding pinjaman sudah sejalan.';
+      setInfo(
+        `Header ${r.pinjaman.kreditur} dikoreksi: sisa pokok awal ` +
+          `${formatRp(r.pinjaman.sisa_pokok_awal)}, outstanding ` +
+          `${formatRp(r.pinjaman.outstanding ?? 0)}.` +
+          pesan2050,
+      );
+      await refresh();
+      try {
+        await muatDetail(id);
+      } catch {
+        /* daftar sudah diperbarui; detail dimuat lagi saat dibuka */
+      }
+    } catch (e) {
+      const pesan = pesanError(e);
+      if (pesan.toLowerCase().includes('periode tertutup'))
+        setPerluKonfirmasiPeriodeHeader(true);
+      setKoreksiHeaderErr(pesan);
+    } finally {
+      koreksiHeaderBusyRef.current = false;
+      setKoreksiHeaderBusy(false);
+    }
+  }
+
   function toggleMutasiBulan(bulan: string): void {
     setMutasiBuka((prev) => ({ ...prev, [bulan]: !prev[bulan] }));
   }
@@ -1527,6 +1844,28 @@ export function usePinjamanTab() {
     terkunciKoreksi: hitungKoreksi.terkunci,
     keAwalKoreksi,
     tanggalMinKoreksi,
+    targetKoreksiHeader,
+    infoKoreksiHeader,
+    infoKoreksiHeaderBusy,
+    sisaPokokHeader,
+    krediturHeader,
+    catatanHeader,
+    alasanHeader,
+    jadwalHeader,
+    tenorHeader,
+    mulaiHeader,
+    bungaHeader,
+    catatanBarisHeader,
+    perluKonfirmasiPeriodeHeader,
+    konfirmasiPeriodeTertutupHeader,
+    alasanPeriodeTertutupHeader,
+    perluKonfirmasiUbahHeader,
+    konfirmasiUbahHeader,
+    koreksiHeaderErr,
+    koreksiHeaderBusy,
+    keAwalHeader,
+    sisaPenggantiHeader,
+    perluJadwalHeader,
     mutasiPinjamanId,
     mutasiTahun,
     mutasiBulan,
@@ -1581,6 +1920,17 @@ export function usePinjamanTab() {
     setAlasanKoreksi,
     setKonfirmasiPeriodeTertutupKoreksi,
     setAlasanPeriodeTertutupKoreksi,
+    setSisaPokokHeader,
+    setKrediturHeader,
+    setCatatanHeader,
+    setAlasanHeader,
+    setTenorHeader,
+    setMulaiHeader,
+    setBungaHeader,
+    setCatatanBarisHeader,
+    setKonfirmasiPeriodeTertutupHeader,
+    setAlasanPeriodeTertutupHeader,
+    setKonfirmasiUbahHeader,
     // aksi
     bukaWizard,
     tutupWizardMinta,
@@ -1613,6 +1963,13 @@ export function usePinjamanTab() {
     terapkanKoreksiOtomatis,
     tutupKoreksiJadwal,
     simpanKoreksiJadwal,
+    bukaKoreksiHeader,
+    tutupKoreksiHeader,
+    ubahJadwalHeader,
+    tambahJadwalHeader,
+    hapusJadwalHeader,
+    terapkanJadwalHeaderOtomatis,
+    simpanKoreksiHeader,
     toggleMutasiBulan,
     pilihKartuHutang,
     bukaRekonsiliasi,

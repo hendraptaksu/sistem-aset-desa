@@ -23,6 +23,7 @@ import { RingkasanPinjaman } from './pinjaman/RingkasanPinjaman.js';
 import { ModalPembatalan } from './pinjaman/ModalPembatalan.js';
 import { ModalHapusBerjalan } from './pinjaman/ModalHapusBerjalan.js';
 import { ModalKoreksiJadwal } from './pinjaman/ModalKoreksiJadwal.js';
+import { ModalKoreksiHeader } from './pinjaman/ModalKoreksiHeader.js';
 import { WizardPinjaman } from './pinjaman/WizardPinjaman.js';
 import { BayarAngsuranModal } from './pinjaman/BayarAngsuranModal.js';
 import { usePinjamanTab } from './pinjaman/usePinjamanTab.js';
@@ -251,11 +252,13 @@ export function PinjamanTab() {
             batalBusy={p.batalBusy}
             hapusBerjalanBusy={p.hapusBerjalanBusy}
             koreksiBusy={p.koreksiBusy}
+            koreksiHeaderBusy={p.koreksiHeaderBusy}
             onTutup={tutupDetail}
             onMulaiBayar={p.mulaiBayar}
             onBukaPembatalan={p.bukaPembatalan}
             onBukaHapusBerjalan={p.bukaHapusBerjalan}
             onBukaKoreksiJadwal={p.bukaKoreksiJadwal}
+            onBukaKoreksiHeader={p.bukaKoreksiHeader}
             onLihatKartuUtang={bukaKartuHutang}
           />
         ) : (
@@ -454,6 +457,46 @@ export function PinjamanTab() {
           onHapusBaris={p.hapusJadwalKoreksi}
           onGenerate={p.terapkanKoreksiOtomatis}
           onSimpan={p.simpanKoreksiJadwal}
+        />
+      )}
+      {p.targetKoreksiHeader && (
+        <ModalKoreksiHeader
+          target={p.targetKoreksiHeader}
+          info={p.infoKoreksiHeader}
+          infoBusy={p.infoKoreksiHeaderBusy}
+          sisaPokok={p.sisaPokokHeader}
+          kreditur={p.krediturHeader}
+          catatan={p.catatanHeader}
+          alasan={p.alasanHeader}
+          jadwal={p.jadwalHeader}
+          tenor={p.tenorHeader}
+          mulai={p.mulaiHeader}
+          bunga={p.bungaHeader}
+          catatanBaris={p.catatanBarisHeader}
+          perluKonfirmasiPeriode={p.perluKonfirmasiPeriodeHeader}
+          konfirmasiPeriodeTertutup={p.konfirmasiPeriodeTertutupHeader}
+          alasanPeriodeTertutup={p.alasanPeriodeTertutupHeader}
+          perluKonfirmasiUbah={p.perluKonfirmasiUbahHeader}
+          konfirmasiUbahHeader={p.konfirmasiUbahHeader}
+          err={p.koreksiHeaderErr}
+          busy={p.koreksiHeaderBusy}
+          onTutup={p.tutupKoreksiHeader}
+          onSisaPokok={p.setSisaPokokHeader}
+          onKreditur={p.setKrediturHeader}
+          onCatatan={p.setCatatanHeader}
+          onAlasan={p.setAlasanHeader}
+          onTenor={p.setTenorHeader}
+          onMulai={p.setMulaiHeader}
+          onBunga={p.setBungaHeader}
+          onCatatanBaris={p.setCatatanBarisHeader}
+          onKonfirmasiPeriodeTertutup={p.setKonfirmasiPeriodeTertutupHeader}
+          onAlasanPeriodeTertutup={p.setAlasanPeriodeTertutupHeader}
+          onKonfirmasiUbahHeader={p.setKonfirmasiUbahHeader}
+          onUbahBaris={p.ubahJadwalHeader}
+          onTambahBaris={p.tambahJadwalHeader}
+          onHapusBaris={p.hapusJadwalHeader}
+          onGenerate={p.terapkanJadwalHeaderOtomatis}
+          onSimpan={p.simpanKoreksiHeader}
         />
       )}
       <SaldoAwalGuard

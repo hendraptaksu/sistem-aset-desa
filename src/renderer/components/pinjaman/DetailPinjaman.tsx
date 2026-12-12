@@ -3,6 +3,7 @@ import { formatRp, formatTanggal } from '../../../utils/format.js';
 import { Badge, Button, Card, ErrorBox } from '../ui.js';
 import { Toast } from '../Toast.js';
 import {
+  bolehKoreksiHeaderPinjaman,
   bolehKoreksiJadwalSisa,
   labelStatusAngsuran,
   pinjamanDibatalkan,
@@ -25,11 +26,13 @@ export type DetailPinjamanProps = {
   batalBusy: boolean;
   hapusBerjalanBusy: boolean;
   koreksiBusy: boolean;
+  koreksiHeaderBusy: boolean;
   onTutup: () => void;
   onMulaiBayar: (pinjaman: Pinjaman, angsuran: PinjamanAngsuran) => void;
   onBukaPembatalan: (target: TargetPembatalan) => void;
   onBukaHapusBerjalan: (pinjaman: Pinjaman) => void;
   onBukaKoreksiJadwal: (pinjaman: Pinjaman) => void;
+  onBukaKoreksiHeader: (pinjaman: Pinjaman) => void;
   onLihatKartuUtang: (id: string) => void;
 };
 
@@ -56,11 +59,13 @@ export function DetailPinjaman({
   batalBusy,
   hapusBerjalanBusy,
   koreksiBusy,
+  koreksiHeaderBusy,
   onTutup,
   onMulaiBayar,
   onBukaPembatalan,
   onBukaHapusBerjalan,
   onBukaKoreksiJadwal,
+  onBukaKoreksiHeader,
   onLihatKartuUtang,
 }: DetailPinjamanProps) {
   const jadwalTampil = p?.angsuran ?? [];
@@ -90,6 +95,10 @@ export function DetailPinjaman({
   // di akhir dan pembayaran sudah termuat (status terkunci pasti).
   const bolehKoreksiJadwal = p
     ? bolehKoreksiJadwalSisa(p, pembayaran)
+    : false;
+  // T-PJ11: koreksi header sisa pokok BERJALAN setelah ada pembayaran.
+  const bolehKoreksiHeader = p
+    ? bolehKoreksiHeaderPinjaman(p, pembayaran)
     : false;
 
   return (
@@ -407,6 +416,27 @@ export function DetailPinjaman({
                   <p className="text-helper text-stone-500">
                     Hanya rencana angsuran yang berubah. Jurnal, pembayaran, dan
                     sisa pokok tetap; baris yang sudah dibayar terkunci.
+                  </p>
+                </div>
+              )}
+              {bolehKoreksiHeader && (
+                <div className="mb-3 flex flex-wrap items-start gap-2">
+                  <Button
+                    variant="ghost"
+                    disabled={
+                      batalBusy ||
+                      bayarBusy ||
+                      koreksiHeaderBusy ||
+                      bayar?.pinjaman.id === p.id
+                    }
+                    onClick={() => onBukaKoreksiHeader(p)}
+                  >
+                    Koreksi header
+                  </Button>
+                  <p className="text-helper text-stone-500">
+                    Hanya sisa pokok awal, kreditur, dan catatan yang berubah.
+                    Jurnal, pembayaran, dan GL 2050 tidak disentuh; bila 2050
+                    tidak cocok, selesaikan lewat Wizard Koreksi Saldo Awal.
                   </p>
                 </div>
               )}
