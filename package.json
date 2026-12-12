@@ -27,6 +27,7 @@
     "clsx": "^2.1.1",
     "dotenv": "^17.4.2",
     "drizzle-orm": "^0.45.2",
+    "electron-updater": "^6.8.11",
     "exceljs": "^4.4.0",
     "lucide-react": "^1.40.0",
     "react": "^19.2.8",
@@ -68,6 +69,12 @@
     "asarUnpack": [
       "**/*.node"
     ],
+    "publish": {
+      "provider": "github",
+      "owner": "hendraptaksu",
+      "repo": "sistem-aset-desa",
+      "releaseType": "release"
+    },
     "win": {
       "icon": "build/icon.ico",
       "target": [
@@ -89,10 +96,11 @@
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
-      "shortcutName": "Keuangan Pura Dalem Puri"
+      "shortcutName": "Keuangan Pura Dalem Puri",
+      "artifactName": "KeuanganPuraDalemPuri-Setup-${version}.${ext}"
     },
     "portable": {
-      "artifactName": "${productName}-${version}-portable.${ext}"
+      "artifactName": "KeuanganPuraDalemPuri-${version}-portable.${ext}"
     }
   }
 }

@@ -4,7 +4,7 @@ Dokumen ini menjelaskan aset icon aplikasi dan jalur **code signing** untuk
 installer Windows. Signing bersifat **opsional tetapi sangat disarankan**;
 build tanpa sertifikat tetap berjalan, hanya akan memicu peringatan SmartScreen.
 
-- **Diperbarui:** 2026-11-09
+- **Diperbarui:** 2026-12-12
 - **Target utama:** Windows (NSIS installer + portable)
 - **Aset:** `build/icon.png`, `build/icon.ico`, `build/icon.icns`
 
@@ -100,7 +100,7 @@ electron-builder untuk Linux. Jangan menghapusnya setelah build Windows.
 6. Verifikasi hasil di Windows:
 
    ```powershell
-   Get-AuthenticodeSignature "dist\Keuangan Pura Dalem Puri-2.2.0-x64.exe" |
+   Get-AuthenticodeSignature "dist\KeuanganPuraDalemPuri-Setup-2.2.0.exe" |
      Format-List Status, SignerCertificate
    ```
 
@@ -141,3 +141,60 @@ npm run build
 (`build-win`). Artefak yang diharapkan: `dist/*.exe` (NSIS dan portable) serta
 `dist/*.yml`. Periksa bahwa installer memakai icon baru dan, bila secret
 signing diisi, tanda tangan valid seperti langkah 2.6.
+
+Nama artefak sengaja **tanpa spasi** (`KeuanganPuraDalemPuri-Setup-<versi>.exe`
+dan `KeuanganPuraDalemPuri-<versi>-portable.exe`) karena GitHub mengubah spasi
+pada nama asset menjadi titik, sedangkan `latest.yml` harus menunjuk nama yang
+sama agar pembaruan otomatis tidak 404.
+
+---
+
+## 4. Pembaruan otomatis di aplikasi (`electron-updater`)
+
+Versi installer (NSIS) bisa memperbarui dirinya sendiri: pengguna menekan
+**Unduh update** lalu **Pasang & mulai ulang** di banner aplikasi. Versi
+portable **tidak** mendukung pembaruan otomatis.
+
+### Cara kerja
+
+1. `package.json` memakai `build.publish` provider GitHub
+   (`hendraptaksu/sistem-aset-desa`).
+2. Saat `npm run dist:win`, electron-builder menghasilkan installer,
+   `latest.yml`, dan `*.blockmap`.
+3. Workflow `build-win` mengunggah ketiganya ke GitHub Release saat event
+   `release` terpicu.
+4. Aplikasi yang terpasang memeriksa `latest.yml` dari release terbaru:
+   - cek otomatis ±20 detik setelah aplikasi dibuka, lalu tiap 6 jam;
+   - unduhan **tidak** otomatis — selalu dipicu tombol pengguna;
+   - setelah selesai, installer dijalankan lewat `quitAndInstall`.
+5. Sebelum installer berjalan, main melakukan backup harian (best-effort) dan
+   `wal_checkpoint(TRUNCATE)`. Installer hanya mengganti file program; folder
+   data pengguna tidak disentuh.
+
+### Syarat rilis yang harus dijaga
+
+- Rilis harus berstatus **published** dan **bukan prerelease**; release draft
+  atau prerelease dilewati oleh updater.
+- `latest.yml` dan `*.blockmap` **wajib** ikut terunggah. Tanpa itu, updater
+  tidak menemukan versi baru.
+- Nama file installer tidak boleh mengandung spasi (lihat catatan di §3).
+- Repo publik tidak butuh token di aplikasi. Bila repo dibuat privat, jangan
+  menaruh token di aplikasi — pindahkan feed ke server sendiri atau gunakan
+  mekanisme unduhan manual.
+- **Signing sangat disarankan.** Installer unsigned tetap bisa diunduh dan
+  dipasang, tetapi SmartScreen tetap muncul dan update tidak terverifikasi
+  secara kriptografis. Isi `WIN_CSC_LINK`/`WIN_CSC_KEY_PASSWORD` seperti §2.
+
+### Jendela tunggu setelah membuat rilis
+
+CI membutuhkan ±4 menit untuk membangun dan mengunggah installer +
+`latest.yml`. Pengecekan update yang jatuh di jendela ini akan gagal
+diam-diam (pesan ramah di banner) dan dicoba lagi pada jadwal berikutnya.
+
+### Uji cepat
+
+1. Pasang versi lama (mis. 2.2.0) di Windows.
+2. Buat rilis baru (mis. 2.3.0) dan tunggu CI selesai.
+3. Buka aplikasi lama → banner “Versi 2.3.0 tersedia” → **Unduh update** →
+   **Pasang & mulai ulang**.
+4. Pastikan versi di Pengaturan berubah dan data pembukuan tetap ada.

@@ -30,6 +30,7 @@ import type { HasilRekonsiliasiPinjaman } from '../../core/pinjamanRekonsiliasi.
 import type { DashboardHasil } from '../../features/dashboard/dashboard.js';
 import type { HasilAuditIntegritas } from '../../db/integritas.js';
 import type { LokasiData } from '../../main/lokasiData.js';
+import type { StatusUpdate } from '../../core/update.js';
 
 export type {
   ArusKasHasil,
@@ -43,6 +44,7 @@ export type {
   NeracaSaldoModeHasil,
 };
 export type { LokasiData };
+export type { StatusUpdate };
 
 /** Nama folder tetap yang boleh dibuka dari layar Pengaturan (P2-8). */
 export type JenisFolderLokasiApi = 'data' | 'backups';
@@ -455,6 +457,13 @@ export const api = {
   ) => call<PengaturanPembukuanPublik>('pengaturan:simpan', input, opsi),
   /** Lokasi data & backup aktual (P2-8); dipakai kartu Pengaturan. */
   infoLokasi: () => call<LokasiData>('app:info-lokasi'),
+  /** Status pembaruan aplikasi (auto-update); tidak menyentuh DB. */
+  updateStatus: () => call<StatusUpdate>('update:status'),
+  /** Cek pembaruan; `manual` memengaruhi tampilan pesan gagal di banner. */
+  updateCek: () => call<StatusUpdate>('update:cek'),
+  updateUnduh: () => call<StatusUpdate>('update:unduh'),
+  /** Jalankan installer pembaruan; aplikasi akan ditutup lalu dibuka lagi. */
+  updatePasang: () => call<StatusUpdate>('update:pasang'),
   /** Buka salah satu folder tetap di file manager; bukan path dari renderer. */
   bukaFolder: (jenis: JenisFolderLokasiApi) =>
     call<{ opened: boolean; jenis: JenisFolderLokasiApi; path: string }>(

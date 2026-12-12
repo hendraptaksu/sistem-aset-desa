@@ -46,6 +46,9 @@ angka turunan yang disimpan mati.
   Neraca, Arus Kas, dan Panjar.
 - Backup database memakai `VACUUM INTO`; tersedia **Backup Lengkap** berisi
   database + `manifest.json` dalam satu folder.
+- **Pembaruan otomatis** untuk versi installer: saat rilis baru tersedia,
+  banner di aplikasi menawarkan **Unduh update** lalu **Pasang & mulai ulang**
+  tanpa perlu membuka browser. Data pembukuan tidak berubah.
 - Aplikasi selalu terkunci saat dibuka, memiliki auto-kunci idle, dan kunci
   otomatis saat laptop sleep/lock-screen.
 

@@ -1,7 +1,7 @@
 # Panduan Pengguna — Keuangan Pura Dalem Puri
 
 **Versi aplikasi:** 2.2.0  
-**Tanggal dokumen:** 2026-11-09  
+**Tanggal dokumen:** 2026-12-12  
 **Untuk:** operator harian (pengurus/bendahara) dan akuntan pendamping
 
 Panduan ini ditulis dengan bahasa sehari-hari. Istilah akuntansi hanya dipakai
@@ -767,7 +767,31 @@ atau memperbarui COA bawaan.
 
 ---
 
-## 4. Kunci periode tahunan
+## 4. Pembaruan aplikasi (khusus versi installer)
+
+Versi **installer** bisa memperbarui dirinya sendiri tanpa membuka browser:
+
+1. Saat ada versi baru, muncul banner **“Versi x.y.z tersedia”** di bagian atas
+   layar. Banner juga bisa dibuka lewat **Pengaturan → Pembaruan Aplikasi**.
+2. Tekan **Unduh update**. Progres unduhan terlihat di banner; aplikasi boleh
+   tetap dipakai.
+3. Setelah unduhan selesai, tekan **Pasang & mulai ulang** dan setujui
+   konfirmasi. Aplikasi ditutup sebentar, installer dipasang, lalu aplikasi
+   dibuka kembali.
+4. Data pembukuan **tidak berubah**: yang diganti hanya file program. Sebelum
+   memasang, aplikasi tetap membuat backup harian dan menutup file data dengan
+   rapi.
+
+Catatan:
+
+- Pembaruan memerlukan **koneksi internet**. Bila gagal, banner menampilkan
+  pesan yang bisa dicoba lagi; pembukuan tetap berjalan normal.
+- Versi **portable tidak mendukung pembaruan otomatis**. Unduh installer/exe
+  portable terbaru dari halaman rilis lalu ganti file lamanya (lihat
+  `panduan-portable.md`).
+- Jangan menutup paksa aplikasi saat proses **Memasang…** berjalan.
+
+## 5. Kunci periode tahunan
 
 Kunci periode adalah **penanda tahun selesai + kunci tanggal + catatan**. Ini
 bukan jurnal penutup dan bukan tempat menyimpan angka laba: laba dan laba
@@ -801,9 +825,9 @@ yang dibuat untuk tahun parsial ini.
 
 ---
 
-## 5. Backup, restore, dan ganti laptop
+## 6. Backup, restore, dan ganti laptop
 
-### 5.1 Apa yang harus dibackup
+### 6.1 Apa yang harus dibackup
 
 | Yang dibackup | Letaknya | Backup Lengkap (disarankan) | Backup file `.db` (lanjutan) |
 |---|---|---|---|
@@ -847,7 +871,7 @@ simpan di media yang aman dan pisahkan dari laptop.
 > 5. Ganti PIN secara berkala dan aktifkan auto-kunci; ingat bahwa itu hanya
 >    melindungi aplikasi yang sedang terbuka, **bukan** file yang disalin.
 
-### 5.2 Restore database
+### 6.2 Restore database
 
 Ada dua pilihan di **Dashboard**:
 
@@ -879,7 +903,7 @@ saat dibuka, jangan menimpa file lama: pulihkan backup v2 yang sehat. Untuk DB
 dev, gunakan `npm run db:reset-dev` yang memindahkan file lama lebih dulu.
 Jangan menimpa backup yang sah.
 
-### 5.3 Ganti laptop
+### 6.3 Ganti laptop
 
 **Cara paling aman (installer):**
 
@@ -900,7 +924,7 @@ menyalin file `.exe`.
 
 ---
 
-## 6. PIN dan auto-kunci
+## 7. PIN dan auto-kunci
 
 - PIN terdiri dari **6 digit**. Ganti di **Pengaturan → Kunci Aplikasi (PIN)**.
 - PIN lama wajib benar saat mengganti PIN.
@@ -924,7 +948,7 @@ menyalin file `.exe`.
 
 ---
 
-## 7. Arti pesan penting
+## 8. Arti pesan penting
 
 | Pesan | Artinya | Yang harus dilakukan |
 |---|---|---|
@@ -940,7 +964,7 @@ menyalin file `.exe`.
 
 ---
 
-## 8. Cetak, pratinjau, dan PDF
+## 9. Cetak, pratinjau, dan PDF
 
 Semua laporan memakai alur yang sama:
 
@@ -963,7 +987,7 @@ perlu mengatur ukuran kertas manual.
 
 ---
 
-## 9. Troubleshooting singkat
+## 10. Troubleshooting singkat
 
 | Masalah | Solusi |
 |---|---|
@@ -981,13 +1005,13 @@ Bila masalah tidak selesai: **jangan menghapus `pura.db`**. Backup dulu file
 
 ---
 
-## 10. Runbook singkat (pemulihan)
+## 11. Runbook singkat (pemulihan)
 
 Tiga masalah di bawah ini butuh langkah berbeda. Bila ragu, salin dulu file
 `pura.db` ke tempat aman dan hubungi pendamping; **jangan menghapus atau
 menimpa database aktif**.
 
-### 10.1 Saldo awal salah
+### 11.1 Saldo awal salah
 
 1. Buka tab **Transaksi**.
 2. Pada kartu **Saldo Awal**, tekan **Koreksi Saldo Awal**. Tombol ini tersedia
@@ -1009,7 +1033,7 @@ terlihat di audit dan Buku Besar. Bila hasilnya masih salah, ulangi langkah yang
 sama dengan alasan baru; koreksi berikutnya membalik penyesuaian terakhir, bukan
 saldo awal asli.
 
-### 10.2 Backup dan restore
+### 11.2 Backup dan restore
 
 **Membuat backup**
 
@@ -1036,7 +1060,7 @@ saldo awal asli.
    karena restore database; masukkan PIN yang biasa dipakai.
 6. Periksa **Dashboard**, **Neraca Saldo**, dan beberapa jurnal.
 
-### 10.3 Database ditolak (skema tidak kompatibel / tabel atau kolom hilang)
+### 11.3 Database ditolak (skema tidak kompatibel / tabel atau kolom hilang)
 
 Pesan seperti “skema tidak kompatibel”, “versi database tidak didukung”, atau
 yang menyebut **tabel/kolom wajib hilang** berarti aplikasi menolak file sebelum

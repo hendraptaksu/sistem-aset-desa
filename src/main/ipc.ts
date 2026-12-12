@@ -118,6 +118,7 @@ import {
   pesanValidasi,
 } from '../utils/pesanError.js';
 import { tanggalLokal } from '../utils/tanggal.js';
+import type { LayananUpdateApi, StatusUpdate } from '../core/update.js';
 import {
   validasiBentukJurnalInput,
   validasiBentukKoreksiInput,
@@ -208,6 +209,11 @@ export type IpcDeps = {
    * audit belum tersedia/gagal dibaca. Handler hanya membaca nilai ini.
    */
   auditAwal?(): HasilAuditIntegritas | null;
+  /**
+   * Fitur pembaruan aplikasi. Opsional agar test IPC lama tidak perlu
+   * menyiapkan updater; `null`/tidak ada berarti fitur tidak tersedia.
+   */
+  update?(): LayananUpdateApi | null;
   /** Waktu acuan yang bisa dipatok di test; default `new Date()`. */
   now?(): Date;
   /**
@@ -1770,6 +1776,28 @@ export function registerIpc(deps: IpcDeps): void {
     } catch (e) {
       return fail(pesanError(e, GAGAL_MUAT));
     }
+  });
+  // Auto-update: status memori main + aksi yang selalu dipicu pengguna.
+  // Handler tidak menyentuh DB; kegagalan jaringan sudah diubah menjadi status
+  // `gagal` yang ramah oleh `LayananUpdate` (bukan exception IPC).
+  const statusUpdateTakTersedia: StatusUpdate = {
+    jenis: 'tidak-didukung',
+    versiSaatIni: '',
+    alasan: 'Fitur pembaruan tidak tersedia pada build ini.',
+  };
+  const layananUpdate = (): LayananUpdateApi | null => deps.update?.() ?? null;
+  daftarkan('update:status', () => ok(layananUpdate()?.status() ?? statusUpdateTakTersedia));
+  daftarkan('update:cek', async () => {
+    const layanan = layananUpdate();
+    return ok(layanan ? await layanan.cek(true) : statusUpdateTakTersedia);
+  });
+  daftarkan('update:unduh', async () => {
+    const layanan = layananUpdate();
+    return ok(layanan ? await layanan.unduh() : statusUpdateTakTersedia);
+  });
+  daftarkan('update:pasang', async () => {
+    const layanan = layananUpdate();
+    return ok(layanan ? await layanan.pasang() : statusUpdateTakTersedia);
   });
   daftarkan('tutup:preview', (_e, tahun: number) => {
     try {
