@@ -140,12 +140,16 @@ function bacaPanjarOpenAktif(
  * - `PINJAMAN_PERIODE_TERTUTUP_OVERRIDE` (T-PJ15): override subledger pinjaman
  *   di tahun tertutup memang diizinkan dengan alasan + audit; temuan ini hanya
  *   mengingatkan pemeriksa, bukan memblokir tutup buku.
+ * - `PINJAMAN_AKUN_BUNGA_DENDA` (T-PJ14): data lama memakai 5050 sebagai akun
+ *   bunga sehingga klasifikasi bunga/denda berisiko; perbaikan lewat koreksi
+ *   header, bukan alasan menahan tutup buku.
  */
 const TEMUAN_KONTROL_NON_BLOK: ReadonlySet<string> = new Set([
   'SNAPSHOT_TUTUP_BERUBAH',
   'PINJAMAN_OUTSTANDING_NOL_ANGSURAN_BELUM_LUNAS',
   'PINJAMAN_HAPUS_SALDO_AWAL_BELUM_DIKOREKSI',
   'PINJAMAN_PERIODE_TERTUTUP_OVERRIDE',
+  'PINJAMAN_AKUN_BUNGA_DENDA',
   'SALDO_PIUTANG_NEGATIF',
 ]);
 

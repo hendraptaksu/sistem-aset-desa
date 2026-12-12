@@ -879,6 +879,8 @@ export type BentukKoreksiHeaderPinjaman = {
   sisaPokokBaru: number;
   kreditur?: string;
   catatan?: string;
+  /** T-PJ14: akun bunga pengganti (tanpa 5050); guard bisnis di repository. */
+  akunBunga?: string;
   jadwal?: {
     ke: number;
     jatuh_tempo: string;
@@ -936,6 +938,13 @@ export function validasiBentukKoreksiHeaderPinjaman(
   const catatan = teksOpsional(nilai.catatan, 'Catatan pinjaman', 1000);
   if (!catatan.ok) return catatan;
 
+  const akunBunga = teksOpsional(
+    nilai.akunBunga ?? nilai.akun_bunga,
+    'Akun bunga',
+    20,
+  );
+  if (!akunBunga.ok) return akunBunga;
+
   if (
     nilai.konfirmasiUbahHeader !== undefined &&
     typeof nilai.konfirmasiUbahHeader !== 'boolean'
@@ -971,6 +980,9 @@ export function validasiBentukKoreksiHeaderPinjaman(
         : {}),
       ...(nilai.catatan !== undefined && nilai.catatan !== null
         ? { catatan: catatan.nilai }
+        : {}),
+      ...(nilai.akunBunga !== undefined || nilai.akun_bunga !== undefined
+        ? { akunBunga: akunBunga.nilai }
         : {}),
       ...(jadwal ? { jadwal } : {}),
       ...periode.input,

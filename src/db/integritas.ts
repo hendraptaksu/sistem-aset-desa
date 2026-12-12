@@ -46,6 +46,10 @@
 // subledger pinjaman di tahun tertutup diringkas per tahun agar pemeriksa bisa
 // menelusuri perubahan laporan pinjaman setelah kunci periode. Temuan ini
 // non-blok karena override memang diizinkan dengan alasan + audit.
+// T-PJ14 menambahkan temuan `PINJAMAN_AKUN_BUNGA_DENDA`: pinjaman lama yang
+// memakai 5050 BIAYA LAIN-LAIN sebagai akun bunga bertabrakan dengan akun denda,
+// sehingga denda dapat terhitung sebagai bunga. Data tidak diubah otomatis;
+// operator mengganti akun lewat koreksi header. Temuan ini non-blok.
 // T-A07 memeriksa konsistensi LAPORAN dan penunjuk pembukaan, bukan hanya
 // per-jurnal:
 // - Neraca dan Neraca Saldo (mode kumulatif & tahun) dihitung dengan mesin
@@ -58,7 +62,14 @@
 import type Database from 'better-sqlite3';
 import { JENIS_JURNAL, tanggalKalenderValid } from '../core/posting.js';
 import { neraca, neracaSaldo, neracaSaldoPeriode } from '../core/reports.js';
-import { AKUN_PANJAR, AKUN_PIUTANG, POSISI_NORMAL, type CoaTipe } from './coa.js';
+import {
+  AKUN_BUNGA_PINJAMAN,
+  AKUN_DENDA_PINJAMAN,
+  AKUN_PANJAR,
+  AKUN_PIUTANG,
+  POSISI_NORMAL,
+  type CoaTipe,
+} from './coa.js';
 import { formatRp } from '../utils/format.js';
 import { tanggalLokal } from '../utils/tanggal.js';
 import { listBarisJurnal } from './laporan.js';
@@ -125,6 +136,7 @@ export type KodeTemuan =
   | 'PINJAMAN_OUTSTANDING_NOL_ANGSURAN_BELUM_LUNAS'
   | 'PINJAMAN_HAPUS_SALDO_AWAL_BELUM_DIKOREKSI'
   | 'PINJAMAN_PERIODE_TERTUTUP_OVERRIDE'
+  | 'PINJAMAN_AKUN_BUNGA_DENDA'
   | 'SNAPSHOT_TUTUP_BERUBAH'
   | 'NERACA_TIDAK_SEIMBANG'
   | 'NERACA_SALDO_SELISIH'
@@ -2181,6 +2193,50 @@ export function auditIntegritas(db: Database.Database): HasilAuditIntegritas {
             'audit PINJAMAN-PERIODE-TERTUTUP beserta alasannya; jangan ' +
             'mengubah tanggal_mulai untuk menyembunyikan koreksi.',
           detail: terakhir,
+        });
+      }
+    }
+
+    // T-PJ14: akun bunga 5050 BIAYA LAIN-LAIN bertabrakan dengan akun denda
+    // default. `rincianPembayaranDariJurnal` memprioritaskan akun bunga, jadi
+    // debit denda 5050 dapat dihitung sebagai bunga dan membuat angsuran tampak
+    // LUNAS. Data lama TIDAK diubah otomatis karena jurnalnya tetap 5050;
+    // operator diarahkan mengganti akun lewat koreksi header. Temuan non-blok.
+    if (tabelAda(db, 'pinjaman')) {
+      const pinjamanBungaDenda = db
+        .prepare(
+          `SELECT id, kreditur, tanggal_mulai, jurnal_pencairan_id
+             FROM pinjaman
+            WHERE akun_bunga = ?
+            ORDER BY tanggal_mulai, id`,
+        )
+        .all(AKUN_DENDA_PINJAMAN) as {
+        id: string;
+        kreditur: string;
+        tanggal_mulai: string;
+        jurnal_pencairan_id: string | null;
+      }[];
+      for (const p of pinjamanBungaDenda) {
+        temuan.push({
+          kode: 'PINJAMAN_AKUN_BUNGA_DENDA',
+          pesan:
+            `Pinjaman ${p.id} (${p.kreditur}) memakai akun bunga ` +
+            `${AKUN_DENDA_PINJAMAN} BIAYA LAIN-LAIN, akun yang juga dipakai ` +
+            'untuk denda pinjaman. Debit denda dapat terbaca sebagai bunga ' +
+            'sehingga status angsuran bisa tampak LUNAS padahal bunga belum ' +
+            `dibayar. Ganti akun bunga ke ${AKUN_BUNGA_PINJAMAN} BEBAN BUNGA ` +
+            'PINJAMAN lewat Koreksi header pinjaman (audit ' +
+            'PINJAMAN-KOREKSI-HEADER). Aplikasi tidak mengubah data lama ' +
+            'otomatis; pembayaran lama tetap memakai akun lama sehingga ' +
+            'reklasifikasi manual mungkin diperlukan.',
+          detail: {
+            pinjaman_id: p.id,
+            kreditur: p.kreditur,
+            tanggal_mulai: p.tanggal_mulai,
+            akun_bunga: AKUN_DENDA_PINJAMAN,
+            jurnal_pencairan_id: p.jurnal_pencairan_id,
+            saran_akun_bunga: AKUN_BUNGA_PINJAMAN,
+          },
         });
       }
     }

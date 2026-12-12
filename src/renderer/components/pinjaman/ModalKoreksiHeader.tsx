@@ -1,4 +1,5 @@
 import type { Pinjaman } from '../../../core/types.js';
+import type { Coa } from '../../../db/coa.js';
 import { formatRp, formatTanggal } from '../../../utils/format.js';
 import type { InfoKoreksiHeaderPinjamanApi } from '../../lib/api.js';
 import {
@@ -9,10 +10,14 @@ import {
   ErrorBox,
   Field,
   Modal,
+  Select,
   TextArea,
   TextInput,
 } from '../ui.js';
-import type { BarisJadwal } from './bantuan.js';
+import {
+  AKUN_DENDA_PINJAMAN_UI,
+  type BarisJadwal,
+} from './bantuan.js';
 
 export type ModalKoreksiHeaderProps = {
   target: Pinjaman;
@@ -22,6 +27,9 @@ export type ModalKoreksiHeaderProps = {
   sisaPokok: number;
   kreditur: string;
   catatan: string;
+  /** T-PJ14: akun bunga terpilih (tanpa 5050); kosong bila data lama 5050. */
+  akunBunga: string;
+  bungaList: Coa[];
   alasan: string;
   /** Baris pengganti untuk seluruh baris yang belum terkunci. */
   jadwal: BarisJadwal[];
@@ -41,6 +49,7 @@ export type ModalKoreksiHeaderProps = {
   onSisaPokok: (nominal: number) => void;
   onKreditur: (nilai: string) => void;
   onCatatan: (nilai: string) => void;
+  onAkunBunga: (nilai: string) => void;
   onAlasan: (nilai: string) => void;
   onTenor: (nilai: string) => void;
   onMulai: (nilai: string) => void;
@@ -71,6 +80,8 @@ export function ModalKoreksiHeader({
   sisaPokok,
   kreditur,
   catatan,
+  akunBunga,
+  bungaList,
   alasan,
   jadwal,
   tenor,
@@ -88,6 +99,7 @@ export function ModalKoreksiHeader({
   onSisaPokok,
   onKreditur,
   onCatatan,
+  onAkunBunga,
   onAlasan,
   onTenor,
   onMulai,
@@ -136,6 +148,7 @@ export function ModalKoreksiHeader({
     !infoBusy &&
     Boolean(info) &&
     alasan.trim().length >= 5 &&
+    akunBunga.trim() !== '' &&
     Number.isSafeInteger(sisaPokok) &&
     sisaPokok > 0 &&
     sisaPokok <= (info?.pokok_awal ?? 0) &&
@@ -151,15 +164,17 @@ export function ModalKoreksiHeader({
       deskripsi={
         <div className="space-y-2">
           <p>
-            Koreksi <b>sisa pokok awal</b>, kreditur, dan catatan pinjaman
-            <b> Sudah berjalan</b> yang sudah memiliki pembayaran. Hanya
-            header dan rencana jadwal yang berubah; jurnal, catatan
-            pembayaran, akun 2050, dan Saldo Awal tidak disentuh.
+            Koreksi <b>sisa pokok awal</b>, kreditur, catatan, dan akun bunga
+            pinjaman <b>sudah berjalan</b> yang sudah memiliki pembayaran. Hanya
+            header dan rencana jadwal yang berubah; jurnal, catatan pembayaran,
+            akun 2050, dan Saldo Awal tidak disentuh.
           </p>
           <p>
-            <b>pokok_awal</b> dan tanggal mulai tidak dapat diubah dari modal
-            ini. Bila GL 2050 tidak lagi sama dengan total outstanding
-            pinjaman, selesaikan lewat <b>Wizard Koreksi Saldo Awal</b>.
+            Mengganti akun bunga (mis. dari <b>5050</b> ke <b>5063</b>) tidak
+            mengubah jurnal pembayaran lama. <b>pokok_awal</b> dan tanggal mulai
+            tidak dapat diubah dari modal ini. Bila GL 2050 tidak lagi sama
+            dengan total outstanding pinjaman, selesaikan lewat{' '}
+            <b>Wizard Koreksi Saldo Awal</b>.
           </p>
         </div>
       }
@@ -220,6 +235,32 @@ export function ModalKoreksiHeader({
                   onChange={(e) => onCatatan(e.target.value)}
                 />
               </Field>
+              <Field label="Akun bunga pinjaman">
+                <Select
+                  value={akunBunga}
+                  disabled={busy}
+                  onChange={(e) => onAkunBunga(e.target.value)}
+                >
+                  {akunBunga === '' && (
+                    <option value="">— pilih akun bunga —</option>
+                  )}
+                  {bungaList.map((b) => (
+                    <option key={b.kode} value={b.kode}>
+                      {b.kode} — {b.nama}
+                    </option>
+                  ))}
+                </Select>
+              </Field>
+              {info.akun_bunga === AKUN_DENDA_PINJAMAN_UI && (
+                <p className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900 sm:col-span-2">
+                  Akun bunga saat ini <b>{info.akun_bunga} BIAYA LAIN-LAIN</b>{' '}
+                  juga dipakai untuk denda, sehingga denda dapat terhitung
+                  sebagai bunga. Pilih akun pengganti, mis. 5063 BEBAN BUNGA
+                  PINJAMAN. Pembayaran lama tetap memakai akun lama; koreksi
+                  header tidak membuat jurnal reklasifikasi, jadi reklasifikasi
+                  manual mungkin diperlukan.
+                </p>
+              )}
             </section>
 
             <section className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900">

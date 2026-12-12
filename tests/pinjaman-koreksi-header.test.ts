@@ -845,3 +845,77 @@ describe('T-PJ11 — koreksi header pinjaman BERJALAN', () => {
     expect(auditHeader(db)).toBeUndefined();
   });
 });
+
+// T-PJ14 — ganti akun bunga data lama lewat koreksi header (audit, tanpa jurnal).
+describe('T-PJ14 — koreksi akun bunga header', () => {
+  function akunBunga(db: Database.Database, id = ID): string {
+    return (
+      db.prepare('SELECT akun_bunga FROM pinjaman WHERE id = ?').get(id) as {
+        akun_bunga: string;
+      }
+    ).akun_bunga;
+  }
+
+  it('mengganti akun bunga data lama 5050 ke 5063, tercatat audit, tanpa jurnal baru', () => {
+    const db = fixture();
+    const loan = simpanBerjalan(db);
+    // Simulasikan data lama sebelum guard T-PJ14 ada.
+    db.prepare('UPDATE pinjaman SET akun_bunga = ? WHERE id = ?').run(
+      '5050',
+      loan.id,
+    );
+    const jurnalSebelum = jumlah(db, 'jurnal');
+    const pembayaranSebelum = jumlah(db, 'pinjaman_bayar');
+
+    const hasil = koreksiHeaderPinjamanBerjalan(db, {
+      id: ID,
+      alasan: 'Ganti akun bunga lama 5050 ke akun bunga pinjaman 5063',
+      sisaPokokBaru: RP(10_000_000),
+      akunBunga: '5063',
+    });
+
+    expect(hasil.tersimpan, hasil.errors.join(' ')).toBe(true);
+    expect(akunBunga(db, ID)).toBe('5063');
+    expect(jumlah(db, 'jurnal')).toBe(jurnalSebelum);
+    expect(jumlah(db, 'pinjaman_bayar')).toBe(pembayaranSebelum);
+    expect(hasil.peringatan.join(' ')).toMatch(/Pembayaran lama tetap/i);
+
+    const audit = auditHeader(db);
+    expect(audit).toBeTruthy();
+    const lama = JSON.parse(audit!.data_lama_json) as {
+      header: { akun_bunga: string };
+    };
+    const baru = JSON.parse(audit!.data_baru_json) as {
+      header: { akun_bunga: string };
+    };
+    expect(lama.header.akun_bunga).toBe('5050');
+    expect(baru.header.akun_bunga).toBe('5063');
+  });
+
+  it('menolak 5050 dan akun non-BEBAN saat koreksi header', () => {
+    const db = fixture();
+    simpanBerjalan(db);
+
+    const denda = koreksiHeaderPinjamanBerjalan(db, {
+      id: ID,
+      alasan: 'Ganti akun bunga ke akun denda (harus ditolak)',
+      sisaPokokBaru: RP(10_000_000),
+      akun_bunga: '5050',
+    });
+    expect(denda.tersimpan).toBe(false);
+    expect(denda.errors.join(' ')).toMatch(/5050.*5063|5063.*5050/s);
+    expect(denda.errors.join(' ')).toMatch(/denda/i);
+    expect(akunBunga(db, ID)).toBe('5063');
+
+    const bukanBeban = koreksiHeaderPinjamanBerjalan(db, {
+      id: ID,
+      alasan: 'Ganti akun bunga ke akun kas (harus ditolak)',
+      sisaPokokBaru: RP(10_000_000),
+      akunBunga: '1001',
+    });
+    expect(bukanBeban.tersimpan).toBe(false);
+    expect(bukanBeban.errors.join(' ')).toMatch(/BEBAN yang aktif/i);
+    expect(akunBunga(db, ID)).toBe('5063');
+    expect(auditHeader(db)).toBeUndefined();
+  });
+});

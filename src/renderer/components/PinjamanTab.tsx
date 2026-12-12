@@ -467,6 +467,8 @@ export function PinjamanTab() {
           sisaPokok={p.sisaPokokHeader}
           kreditur={p.krediturHeader}
           catatan={p.catatanHeader}
+          akunBunga={p.akunBungaHeader}
+          bungaList={p.bungaList}
           alasan={p.alasanHeader}
           jadwal={p.jadwalHeader}
           tenor={p.tenorHeader}
@@ -484,6 +486,7 @@ export function PinjamanTab() {
           onSisaPokok={p.setSisaPokokHeader}
           onKreditur={p.setKrediturHeader}
           onCatatan={p.setCatatanHeader}
+          onAkunBunga={p.setAkunBungaHeader}
           onAlasan={p.setAlasanHeader}
           onTenor={p.setTenorHeader}
           onMulai={p.setMulaiHeader}

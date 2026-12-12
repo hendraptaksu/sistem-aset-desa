@@ -31,11 +31,14 @@ import {
   bolehKoreksiHeaderPinjaman,
   bolehKoreksiJadwalSisa,
   buatJadwalKoreksiOtomatis,
+  daftarAkunBunga,
   formBerisiData,
   hitungSisaKoreksi,
   jadwalBerisiData,
   kunciTargetPembatalan,
   PESAN_TENOR_MELAMPAUI_BATAS,
+  AKUN_BUNGA_PINJAMAN_UI,
+  AKUN_DENDA_PINJAMAN_UI,
   perluMuatRekonsiliasi,
   pinjamanDibatalkan,
   sisaAngsuran,
@@ -75,7 +78,7 @@ export function usePinjamanTab() {
   const [pokok, setPokok] = useState(0);
   const [sisaPokok, setSisaPokok] = useState(0);
   const [akunKas, setAkunKas] = useState('');
-  const [akunBunga, setAkunBunga] = useState('5063');
+  const [akunBunga, setAkunBunga] = useState(AKUN_BUNGA_PINJAMAN_UI);
   const [tenor, setTenor] = useState('12');
   const [catatan, setCatatan] = useState('');
   const [noBukti, setNoBukti] = useState('');
@@ -194,6 +197,9 @@ export function usePinjamanTab() {
   const [sisaPokokHeader, setSisaPokokHeader] = useState(0);
   const [krediturHeader, setKrediturHeader] = useState('');
   const [catatanHeader, setCatatanHeader] = useState('');
+  // T-PJ14: akun bunga header; data lama 5050 dimulai kosong agar operator
+  // wajib memilih pengganti, bukan menyimpan 5050 diam-diam.
+  const [akunBungaHeader, setAkunBungaHeader] = useState('');
   const [alasanHeader, setAlasanHeader] = useState('');
   const [jadwalHeader, setJadwalHeader] = useState<BarisJadwal[]>([]);
   const [tenorHeader, setTenorHeader] = useState('1');
@@ -241,7 +247,7 @@ export function usePinjamanTab() {
     [coa],
   );
   const bungaList = useMemo(
-    () => coa.filter((c) => c.tipe === 'BEBAN' && c.aktif !== false),
+    () => daftarAkunBunga(coa),
     [coa],
   );
   const namaAkun = useMemo(
@@ -403,7 +409,8 @@ export function usePinjamanTab() {
     );
     setAkunBunga((sebelum) => {
       if (bungaList.some((b) => b.kode === sebelum)) return sebelum;
-      if (bungaList.some((b) => b.kode === '5063')) return '5063';
+      if (bungaList.some((b) => b.kode === AKUN_BUNGA_PINJAMAN_UI))
+        return AKUN_BUNGA_PINJAMAN_UI;
       return bungaList[0]?.kode ?? '';
     });
   }, [coa, kasList, bungaList]);
@@ -1421,6 +1428,9 @@ export function usePinjamanTab() {
     setSisaPokokHeader(p.sisa_pokok_awal);
     setKrediturHeader(p.kreditur);
     setCatatanHeader(p.catatan);
+    setAkunBungaHeader(
+      p.akun_bunga === AKUN_DENDA_PINJAMAN_UI ? '' : p.akun_bunga,
+    );
     setAlasanHeader('');
     setJadwalHeader(barisLama);
     setTenorHeader(String(barisLama.length || 1));
@@ -1547,6 +1557,22 @@ export function usePinjamanTab() {
       setKoreksiHeaderErr('Nama kreditur tidak boleh kosong.');
       return;
     }
+    const akunBungaDipilih = akunBungaHeader.trim();
+    if (!akunBungaDipilih) {
+      setKoreksiHeaderErr(
+        'Akun bunga pinjaman wajib dipilih. Data lama dengan 5050 harus ' +
+          'diganti ke akun BEBAN lain, mis. 5063 BEBAN BUNGA PINJAMAN.',
+      );
+      return;
+    }
+    if (akunBungaDipilih === AKUN_DENDA_PINJAMAN_UI) {
+      setKoreksiHeaderErr(
+        'Akun 5050 BIAYA LAIN-LAIN dipakai untuk denda dan tidak dapat ' +
+          'dipilih sebagai akun bunga. Pilih 5063 BEBAN BUNGA PINJAMAN atau ' +
+          'akun BEBAN lain yang aktif.',
+      );
+      return;
+    }
     const outstandingBaru =
       sisaPokokHeader - info.total_pokok_dibayar_aktif;
     if (outstandingBaru < 0) {
@@ -1598,6 +1624,9 @@ export function usePinjamanTab() {
           : {}),
         ...(catatanHeader.trim() !== info.catatan
           ? { catatan: catatanHeader.trim() }
+          : {}),
+        ...(akunBungaDipilih !== info.akun_bunga
+          ? { akunBunga: akunBungaDipilih }
           : {}),
         ...(perluJadwalHeader
           ? {
@@ -1850,6 +1879,7 @@ export function usePinjamanTab() {
     sisaPokokHeader,
     krediturHeader,
     catatanHeader,
+    akunBungaHeader,
     alasanHeader,
     jadwalHeader,
     tenorHeader,
@@ -1923,6 +1953,7 @@ export function usePinjamanTab() {
     setSisaPokokHeader,
     setKrediturHeader,
     setCatatanHeader,
+    setAkunBungaHeader,
     setAlasanHeader,
     setTenorHeader,
     setMulaiHeader,

@@ -240,6 +240,16 @@ Modul pinjaman LPD memisahkan **jadwal** dari **jurnal**:
 - Pembayaran harus memakai jurnal seimbang dengan **D 2050 (pokok)**,
   **D akun bunga** (default `5063 BEBAN BUNGA PINJAMAN`), **D beban denda**
   bila ada, dan **K kas/bank**. Nominal tersebut dibaca dari baris jurnal.
+- **5050 BIAYA LAIN-LAIN adalah akun denda, bukan akun bunga.** Pinjaman baru
+  wajib memakai `5063` (atau BEBAN aktif lain) sebagai `akun_bunga`; server dan
+  form menolak 5050. Bila 5050 dipakai sebagai akun bunga, denda dapat dibaca
+  sebagai bunga karena klasifikasi memprioritaskan akun bunga.
+- Data lama yang sudah memakai 5050 tetap dipertahankan apa adanya agar jurnal
+  lama tidak berubah. Audit integritas menampilkan temuan non-blok
+  `PINJAMAN_AKUN_BUNGA_DENDA`. Operator dapat mengganti `akun_bunga` lewat
+  **Koreksi header pinjaman**; tindakan ini hanya mengubah subledger + audit,
+  **tidak** membuat jurnal reklasifikasi. Pembayaran lama tetap memakai akun
+  lama sehingga reklasifikasi manual (lewat pintu resmi) mungkin diperlukan.
 - Satu angsuran dapat menerima beberapa pembayaran. Status
   `BELUM`/`SEBAGIAN`/`LUNAS` dihitung dari pokok dan bunga aktif; satu jurnal
   tetap hanya dimiliki satu pembayaran. Pembatalan melalui modul pinjaman

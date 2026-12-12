@@ -251,6 +251,8 @@ export type InfoKoreksiHeaderPinjamanApi = {
   id: string;
   kreditur: string;
   catatan: string;
+  /** T-PJ14: akun bunga saat ini; pilihan pengganti tidak menawarkan 5050. */
+  akun_bunga: string;
   pokok_awal: number;
   sisa_pokok_awal: number;
   outstanding: number;
@@ -280,6 +282,8 @@ export type KoreksiHeaderPinjamanApi = {
   sisaPokokBaru: number;
   kreditur?: string;
   catatan?: string;
+  /** T-PJ14: akun bunga pengganti untuk data lama; 5050 ditolak. */
+  akunBunga?: string;
   jadwal?: {
     ke: number;
     jatuh_tempo: string;

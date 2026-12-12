@@ -75,6 +75,18 @@ export const AKUN_BUNGA_PINJAMAN_DEFAULT = AKUN_BUNGA_PINJAMAN;
  */
 export const AKUN_DENDA_PINJAMAN_DEFAULT = AKUN_DENDA_PINJAMAN;
 
+/**
+ * T-PJ14: 5050 BIAYA LAIN-LAIN dipakai untuk denda pembayaran pinjaman.
+ * Memakainya sebagai akun bunga membuat denda terbaca sebagai bunga oleh
+ * `rincianPembayaranDariJurnal`, sehingga angsuran dapat tampak LUNAS padahal
+ * bunga belum dibayar. Pesan ini dipakai bersama oleh validasi buat/simpan dan
+ * koreksi header agar penolakannya konsisten.
+ */
+export const PESAN_AKUN_BUNGA_DENDA =
+  `Akun bunga pinjaman tidak boleh ${AKUN_DENDA_PINJAMAN_DEFAULT} BIAYA LAIN-LAIN: ` +
+  'akun itu dipakai untuk denda pinjaman sehingga denda dapat terhitung sebagai ' +
+  `bunga. Pilih ${AKUN_BUNGA_PINJAMAN_DEFAULT} BEBAN BUNGA PINJAMAN.`;
+
 export type PinjamanAngsuranInput = {
   ke: number;
   jatuh_tempo?: string;
@@ -669,15 +681,18 @@ export function buatPinjaman(
   const akunBungaKode =
     teks(data.akun_bunga ?? data.akunBunga) || AKUN_BUNGA_PINJAMAN_DEFAULT;
   const akunBunga = getAkun(db, akunBungaKode);
-  if (
+  if (akunBungaKode === AKUN_DENDA_PINJAMAN_DEFAULT) {
+    errors.push(PESAN_AKUN_BUNGA_DENDA);
+  } else if (
     !akunBunga ||
     !akunBunga.aktif ||
     akunBunga.tipe !== 'BEBAN' ||
     !akunBolehDiposting(akunBungaKode, akunBunga.aktif, { dikenal: true })
-  )
+  ) {
     errors.push(
       `Akun bunga pinjaman wajib akun BEBAN yang aktif (default ${AKUN_BUNGA_PINJAMAN_DEFAULT}).`,
     );
+  }
 
   const pokokAwal = data.pokok_awal ?? data.pokokAwal;
   if (!isInt(pokokAwal) || pokokAwal <= 0)
@@ -926,6 +941,10 @@ export function simpanPinjamanLpd(
   const kreditur = teks(data.kreditur);
   const tanggal = teks(data.tanggal ?? data.tanggal_mulai ?? data.tanggalMulai);
   const akunBunga = teks(data.akun_bunga ?? data.akunBunga) || AKUN_BUNGA_PINJAMAN_DEFAULT;
+  // T-PJ14: tolak lebih awal agar mode PENCAIRAN tidak sempat memposting
+  // jurnal pencairan sebelum `buatPinjaman` menolak akun bunga denda.
+  if (akunBunga === AKUN_DENDA_PINJAMAN_DEFAULT)
+    return { ...gagal(PESAN_AKUN_BUNGA_DENDA), mode };
   const pokokMentah = data.pokok ?? data.pokok_awal ?? data.pokokAwal;
   const sisaMentah =
     data.sisa_pokok ??
@@ -2393,6 +2412,8 @@ export type InfoKoreksiHeaderPinjaman = {
   id: string;
   kreditur: string;
   catatan: string;
+  /** T-PJ14: akun bunga saat ini; UI menawarkan pengganti tanpa 5050. */
+  akun_bunga: string;
   pokok_awal: number;
   sisa_pokok_awal: number;
   outstanding: number;
@@ -2451,6 +2472,7 @@ export function infoKoreksiHeaderPinjaman(
     id: pinjaman.id,
     kreditur: pinjaman.kreditur,
     catatan: pinjaman.catatan,
+    akun_bunga: pinjaman.akun_bunga,
     pokok_awal: pinjaman.pokok_awal,
     sisa_pokok_awal: pinjaman.sisa_pokok_awal,
     outstanding: pinjaman.outstanding ?? 0,
@@ -2487,6 +2509,14 @@ export type KoreksiHeaderPinjamanBerjalanInput = {
   kreditur?: string;
   /** Opsional; boleh dikosongkan untuk menghapus catatan. */
   catatan?: string;
+  /**
+   * T-PJ14: akun bunga pengganti untuk data lama (mis. 5050). Harus BEBAN
+   * aktif selain 5050. Pembayaran lama tetap memakai akun lama; tidak ada
+   * jurnal reklasifikasi otomatis.
+   */
+  akunBunga?: string;
+  /** Alias snake_case untuk pemanggil lama. */
+  akun_bunga?: string;
   /**
    * Baris pengganti untuk seluruh baris yang belum terkunci. Bila tidak
    * dikirim, total pokok jadwal saat ini wajib sudah sama dengan sisa baru.
@@ -2582,6 +2612,30 @@ export function koreksiHeaderPinjamanBerjalan(
         return gagal(
           'Pinjaman sudah dibatalkan; header tidak dapat dikoreksi.',
         );
+
+      // T-PJ14: ganti akun bunga data lama (mis. 5050) lewat jalur audit yang
+      // sama. Hanya master akun BEBAN aktif yang boleh; 5050 tetap dilarang
+      // karena bertabrakan dengan denda. Tidak ada jurnal reklasifikasi.
+      const akunBungaMentah = data.akunBunga ?? data.akun_bunga;
+      let akunBungaBaru = pinjaman.akun_bunga;
+      if (akunBungaMentah !== undefined) {
+        const kode = teks(akunBungaMentah);
+        if (!kode) return gagal('Akun bunga pinjaman tidak boleh kosong.');
+        if (kode === AKUN_DENDA_PINJAMAN_DEFAULT)
+          return gagal(PESAN_AKUN_BUNGA_DENDA);
+        const akun = getAkun(db, kode);
+        if (
+          !akun ||
+          !akun.aktif ||
+          akun.tipe !== 'BEBAN' ||
+          !akunBolehDiposting(kode, akun.aktif, { dikenal: true })
+        )
+          return gagal(
+            `Akun bunga pinjaman ${kode} wajib akun BEBAN yang aktif ` +
+              `(default ${AKUN_BUNGA_PINJAMAN_DEFAULT}).`,
+          );
+        akunBungaBaru = kode;
+      }
 
       const sisaBaru = data.sisaPokokBaru;
       if (!isInt(sisaBaru) || sisaBaru <= 0)
@@ -2742,6 +2796,7 @@ export function koreksiHeaderPinjamanBerjalan(
       const headerLama = {
         kreditur: pinjaman.kreditur,
         catatan: pinjaman.catatan,
+        akun_bunga: pinjaman.akun_bunga,
         pokok_awal: pinjaman.pokok_awal,
         sisa_pokok_awal: pinjaman.sisa_pokok_awal,
         tanggal_mulai: pinjaman.tanggal_mulai,
@@ -2773,9 +2828,10 @@ export function koreksiHeaderPinjamanBerjalan(
         : angsuran.length;
       db.prepare(
         `UPDATE pinjaman
-            SET sisa_pokok_awal = ?, kreditur = ?, catatan = ?, tenor_bulan = ?
+            SET sisa_pokok_awal = ?, kreditur = ?, catatan = ?, tenor_bulan = ?,
+                akun_bunga = ?
           WHERE id = ?`,
-      ).run(sisaBaru, krediturBaru, catatanBaru, tenorBaru, id);
+      ).run(sisaBaru, krediturBaru, catatanBaru, tenorBaru, akunBungaBaru, id);
 
       const sesudah = getPinjaman(db, id);
       if (!sesudah)
@@ -2804,6 +2860,7 @@ export function koreksiHeaderPinjamanBerjalan(
       const headerBaru = {
         kreditur: sesudah.kreditur,
         catatan: sesudah.catatan,
+        akun_bunga: sesudah.akun_bunga,
         pokok_awal: sesudah.pokok_awal,
         sisa_pokok_awal: sesudah.sisa_pokok_awal,
         tanggal_mulai: sesudah.tanggal_mulai,
@@ -2845,15 +2902,22 @@ export function koreksiHeaderPinjamanBerjalan(
         });
       }
 
-      const peringatan = perluKoreksi2050
-        ? [
-            `GL 2050 (${formatRp(gl.gl_2050)}) tidak sama dengan total ` +
-              `outstanding pinjaman (${formatRp(gl.outstanding_pinjaman)}); ` +
-              `selisih ${formatRp(gl.selisih)}. Koreksi header tidak mengubah ` +
-              'jurnal/GL 2050. Selesaikan lewat Wizard Koreksi Saldo Awal ' +
-              '(koreksiSaldoAwal) dengan guard rekonsiliasi.',
-          ]
-        : [];
+      const peringatan: string[] = [];
+      if (akunBungaBaru !== pinjaman.akun_bunga)
+        peringatan.push(
+          `Akun bunga pinjaman diganti dari ${pinjaman.akun_bunga} menjadi ` +
+            `${akunBungaBaru}. Pembayaran lama tetap memakai akun lama; ` +
+            'reklasifikasi jurnal lama, bila diperlukan, harus dilakukan manual ' +
+            'lewat pintu resmi. Aplikasi tidak membuat jurnal reklasifikasi.',
+        );
+      if (perluKoreksi2050)
+        peringatan.push(
+          `GL 2050 (${formatRp(gl.gl_2050)}) tidak sama dengan total ` +
+            `outstanding pinjaman (${formatRp(gl.outstanding_pinjaman)}); ` +
+            `selisih ${formatRp(gl.selisih)}. Koreksi header tidak mengubah ` +
+            'jurnal/GL 2050. Selesaikan lewat Wizard Koreksi Saldo Awal ' +
+            '(koreksiSaldoAwal) dengan guard rekonsiliasi.',
+        );
 
       return {
         ...kosong,

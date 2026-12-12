@@ -274,6 +274,13 @@ menghapus isian yang sudah diketik.
    berjalan**, lalu isi tanggal, kreditur/LPD, pokok atau sisa pokok, akun
    kas/bank, akun bunga (default `5063 BEBAN BUNGA PINJAMAN`), tenor, catatan,
    dan no. bukti bila perlu.
+   - **Akun bunga wajib 5063 (atau BEBAN lain yang aktif), bukan 5050.**
+     `5050 BIAYA LAIN-LAIN` dipakai untuk komponen **denda** pembayaran
+     pinjaman. Bila 5050 dipilih sebagai akun bunga, denda dapat terbaca
+     sebagai bunga sehingga angsuran tampak lunas padahal bunga belum dibayar.
+     Form dan server menolak 5050. Data lama yang sudah memakai 5050 tidak
+     diubah otomatis; ganti akunnya lewat **Koreksi header pinjaman** (lihat
+     panduan pemeriksaan).
    - **Pencairan baru** — saat disimpan, sistem membuat jurnal seimbang
      **D akun kas penerima / K 2050 HUTANG LAIN-LAIN** dengan keterangan yang
      memuat nama kreditur, lalu menyimpan pinjaman + jadwal secara atomik.
@@ -684,9 +691,9 @@ menggantikan** akun lama:
 - **5062 PENGELUARAN BANTEN RUTIN (HARIAN)** — Beban. Akun lama **5004 BAGA
   UPAKARA** tetap aktif.
 - **5063 BEBAN BUNGA PINJAMAN** — Beban. Akun lama **5050 BIAYA LAIN-LAIN**
-  tetap aktif. 5063 adalah akun bunga pinjaman LPD dan akan menjadi pilihan
-  default akun bunga saat form pinjaman LPD tersedia; 5050 tetap untuk biaya
-  lain-lain dan denda.
+  tetap aktif. 5063 adalah akun bunga pinjaman LPD dan merupakan pilihan
+  default akun bunga di form pinjaman LPD; 5050 tetap untuk biaya lain-lain
+  dan **denda**, sehingga tidak boleh dipakai sebagai akun bunga.
 - **4060 PENDAPATAN WEWEDALAN (UPACARA)** — Pendapatan. Akun lama **4008
   PENDAPATAN PUNIA** dan **4041 PENDAPATAN SESARI** tetap aktif.
 - **4006 PENDAPATAN PARKIR BPD (KHUSUS)** — Pendapatan. Akun lama **4005

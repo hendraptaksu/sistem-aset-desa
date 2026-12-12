@@ -25,6 +25,7 @@ import { AKUN_MODAL } from '../src/db/coa.js';
 import { validasiBentukPinjamanSimpan } from '../src/main/validation.js';
 import type { JurnalBarisInput } from '../src/core/types.js';
 import { bacaPinjamanUi } from './helpers/pinjamanUi.js';
+import { daftarAkunBunga } from '../src/renderer/components/pinjaman/bantuan.js';
 
 const ROOT = fileURLToPath(new URL('../', import.meta.url));
 const baca = (path: string): string => readFileSync(join(ROOT, path), 'utf8');
@@ -318,6 +319,29 @@ describe('DB-16c — IPC, API, UI, dan menu', () => {
     expect(UI).toContain('Tambah angsuran');
     expect(UI).toContain('api.pinjamanSimpan');
     expect(UI).not.toContain('amortisasi otomatis');
+  });
+
+  it('T-PJ14: daftar akun bunga UI membuang 5050 dan tetap memuat 5063', () => {
+    const coa: Parameters<typeof daftarAkunBunga>[0] = [
+      { kode: '5063', nama: 'BEBAN BUNGA PINJAMAN', tipe: 'BEBAN', posisi_normal: 'DEBIT' },
+      { kode: '5050', nama: 'BIAYA LAIN-LAIN', tipe: 'BEBAN', posisi_normal: 'DEBIT' },
+      { kode: '5040', nama: 'BIAYA ADMINISTRASI', tipe: 'BEBAN', posisi_normal: 'DEBIT' },
+      {
+        kode: '5064',
+        nama: 'BEBAN NONAKTIF',
+        tipe: 'BEBAN',
+        posisi_normal: 'DEBIT',
+        aktif: false,
+      },
+      { kode: '1001', nama: 'KAS', tipe: 'AKTIVA', posisi_normal: 'DEBIT' },
+    ];
+
+    const hasil = daftarAkunBunga(coa).map((a) => a.kode);
+    expect(hasil).toEqual(['5063', '5040']);
+    expect(hasil).not.toContain('5050');
+    expect(UI).toContain('daftarAkunBunga');
+    expect(UI).toContain('5050 BIAYA LAIN-LAIN');
+    expect(UI).toContain('tidak dapat dipilih sebagai akun bunga');
   });
 
   it('menu sidebar dan kartu Transaksi membuka Pinjaman LPD', () => {
