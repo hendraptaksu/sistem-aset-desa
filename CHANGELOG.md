@@ -6,6 +6,24 @@ ini **2.2.0**, dirilis 2026-12-12.
 
 ## [Unreleased]
 
+### Ditambahkan
+
+- **Pembaruan otomatis di aplikasi** (`electron-updater` + GitHub Releases):
+  banner **“Versi x.y.z tersedia”** dengan tombol **Unduh update** dan
+  **Pasang & mulai ulang**, progres unduhan, serta kartu **Pembaruan Aplikasi**
+  di Pengaturan. Unduhan tidak pernah otomatis; sebelum installer berjalan main
+  membuat backup harian dan `wal_checkpoint` (best-effort), lalu installer
+  hanya mengganti file program sehingga `pura.db` tidak berubah. Build
+  **portable** dan mode dev tidak didukung dan menampilkan alasannya.
+- **CI rilis** kini mengunggah `latest.yml` dan `*.blockmap`; nama artefak
+  Windows dibuat tanpa spasi agar cocok dengan GitHub Assets.
+
+### Diubah
+
+- Release flow: rilis baru hanya perlu dipublikasikan (bukan draft/prerelease)
+  agar aplikasi lama mendeteksinya. Dokumentasi teknis ada di
+  `docs/rilis.md` §4 dan panduan pengguna §4.
+
 ## [2.2.0] — 2026-12-12
 
 Rilis ini menutup temuan audit **Pinjaman LPD** (T-PJ09, T-PJ11–T-PJ17) dan

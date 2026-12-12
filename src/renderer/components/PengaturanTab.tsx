@@ -17,6 +17,7 @@ import {
 } from '../../utils/auditDetail.js';
 import { tanggalLokal, tahunLokal } from '../../utils/tanggal.js';
 import { api, type JenisFolderLokasiApi, type LokasiData } from '../lib/api.js';
+import { teksStatusUpdate, type StatusUpdate } from '../../core/update.js';
 import { AuditDetail } from './AuditDetail.js';
 import { KodeDaruratModal } from './KodeDaruratModal.js';
 import { PESAN_MUAT_GAGAL, pesanError } from '../../utils/pesanError.js';
@@ -252,6 +253,7 @@ export function PengaturanTab({
   modeLanjutan,
   onModeLanjutanBerubah,
   onPembukuanBerubah,
+  update,
 }: {
   idleAwal: number;
   kodeDaruratDiatur: boolean;
@@ -260,6 +262,15 @@ export function PengaturanTab({
   onModeLanjutanBerubah: (aktif: boolean) => void;
   /** Dipanggil setelah nama entitas/kop tersimpan agar shell ikut diperbarui. */
   onPembukuanBerubah?: () => void;
+  /** Status & aksi auto-update dari shell; opsional agar test lama tetap jalan. */
+  update?: {
+    status: StatusUpdate | null;
+    sibuk: 'cek' | 'unduh' | 'pasang' | null;
+    error: string | null;
+    onCek: () => void;
+    onUnduh: () => void;
+    onPasang: () => void;
+  };
 }) {
   const [lama, setLama] = useState('');
   const [baru, setBaru] = useState('');
@@ -304,6 +315,7 @@ export function PengaturanTab({
   const [lokasi, setLokasi] = useState<LokasiData | null>(null);
   const [errLokasi, setErrLokasi] = useState<string | null>(null);
   const [folderSibuk, setFolderSibuk] = useState<JenisFolderLokasiApi | null>(null);
+  const [konfirmasiPasangUpdate, setKonfirmasiPasangUpdate] = useState(false);
 
   const [audit, setAudit] = useState<AuditLog[]>([]);
   const [auditTotal, setAuditTotal] = useState(0);
@@ -569,6 +581,7 @@ export function PengaturanTab({
 
   const halaman = Math.floor(offset / limit) + 1;
   const totalHalaman = Math.max(1, Math.ceil(auditTotal / limit));
+  const teksUpdate = update?.status ? teksStatusUpdate(update.status) : null;
 
   return (
     <div className="space-y-4">
@@ -867,6 +880,91 @@ export function PengaturanTab({
           </div>
         )}
       </Card>
+
+      {/* Auto-update: hanya build terpasang (NSIS). Versi portable/ dev
+          menampilkan alasan tanpa tombol agar operator tidak bingung. */}
+      {update && (
+        <Card>
+          <h2 className="mb-1 text-lg font-bold">Pembaruan Aplikasi</h2>
+          {!update.status || !teksUpdate ? (
+            <p className="text-sm text-stone-500" role="status">
+              Memuat status pembaruan…
+            </p>
+          ) : (
+            <div className="space-y-3">
+              <div>
+                <p className="text-[15px] font-semibold">{teksUpdate.judul}</p>
+                <p className="text-sm text-stone-600">{teksUpdate.keterangan}</p>
+              </div>
+              {update.status.jenis === 'mengunduh' && (
+                <div>
+                  <div
+                    className="h-2 w-full max-w-md overflow-hidden rounded-full bg-stone-200"
+                    role="progressbar"
+                    aria-valuemin={0}
+                    aria-valuemax={100}
+                    aria-valuenow={update.status.persen}
+                    aria-label="Progres unduhan pembaruan"
+                  >
+                    <div
+                      className="h-full rounded-full bg-emerald-700 transition-[width]"
+                      style={{ width: `${update.status.persen}%` }}
+                    />
+                  </div>
+                  <p className="mt-1 text-xs text-stone-500">
+                    {update.status.persen}% — biarkan aplikasi terbuka sampai selesai.
+                  </p>
+                </div>
+              )}
+              <ErrorBox msg={update.error} />
+              <div className="flex flex-wrap gap-2">
+                {(update.status.jenis === 'idle' ||
+                  update.status.jenis === 'terbaru' ||
+                  update.status.jenis === 'gagal') && (
+                  <Button onClick={update.onCek} disabled={update.sibuk !== null}>
+                    {update.sibuk === 'cek' ? 'Memeriksa…' : 'Cek pembaruan'}
+                  </Button>
+                )}
+                {update.status.jenis === 'tersedia' && (
+                  <Button onClick={update.onUnduh} disabled={update.sibuk !== null}>
+                    {update.sibuk === 'unduh' ? 'Menyiapkan unduhan…' : 'Unduh update'}
+                  </Button>
+                )}
+                {update.status.jenis === 'mengunduh' && (
+                  <Button disabled>Mengunduh…</Button>
+                )}
+                {update.status.jenis === 'siap-pasang' && (
+                  <Button
+                    onClick={() => setKonfirmasiPasangUpdate(true)}
+                    disabled={update.sibuk !== null}
+                  >
+                    {update.sibuk === 'pasang' ? 'Memasang…' : 'Pasang & mulai ulang'}
+                  </Button>
+                )}
+              </div>
+              {update.status.jenis === 'tidak-didukung' && (
+                <p className="text-sm text-stone-500">
+                  Pembaruan manual: unduh installer versi terbaru dari halaman rilis
+                  aplikasi, lalu jalankan seperti biasa. Data pembukuan tidak berubah.
+                </p>
+              )}
+            </div>
+          )}
+        </Card>
+      )}
+      {update && konfirmasiPasangUpdate && (
+        <KonfirmasiModal
+          judul="Pasang pembaruan dan mulai ulang?"
+          deskripsi="Aplikasi akan ditutup sebentar untuk memasang versi baru, lalu dibuka kembali. Data pembukuan tetap tersimpan. Simpan dulu pekerjaan yang belum disimpan."
+          labelYa="Pasang & mulai ulang"
+          labelBatal="Batal"
+          onBatal={() => setKonfirmasiPasangUpdate(false)}
+          onKonfirmasi={() => {
+            setKonfirmasiPasangUpdate(false);
+            update.onPasang();
+          }}
+        />
+      )}
 
       {/* UI-A08: hasil audit integritas dirender di kartu tersendiri di atas
           Riwayat Audit (status kini vs catatan sejarah); banner startup

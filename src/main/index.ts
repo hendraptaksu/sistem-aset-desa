@@ -20,6 +20,7 @@ import { getIdleMenit } from '../db/repository.js';
 import { seedDev } from '../db/seed-dev.js';
 import { autoBackupHarian } from '../features/export/export.js';
 import { registerIpc, type IpcDeps } from './ipc.js';
+import { LayananUpdate } from './layananUpdate.js';
 import { auditIntegritasSaatMulai } from './auditAwal.js';
 import { mulaiBackupPeriodik } from './backupPeriodik.js';
 import { buatLoggerApp, type LoggerApp } from './logApp.js';
@@ -60,6 +61,8 @@ let win: BrowserWindow | null = null;
 let lokasi: LokasiData | null = null;
 let hentikanBackupPeriodik: (() => void) | null = null;
 let hentikanAutoKunci: (() => void) | null = null;
+let hentikanCekUpdate: (() => void) | null = null;
+let layananUpdate: LayananUpdate | null = null;
 let logApp: LoggerApp | null = null;
 
 /**
@@ -132,6 +135,8 @@ function lepasPemicuKunciSistem(): void {
 function bersihkanPenjadwal(): void {
   hentikanPenjadwalBackup();
   hentikanPenjadwalKunci();
+  hentikanCekUpdate?.();
+  hentikanCekUpdate = null;
 }
 
 // Dev saja: baca .env di root repo agar PURA_DB bisa di-override.
@@ -273,6 +278,7 @@ function buatIpcDeps(): IpcDeps {
     showItemInFolder: (path) => shell.showItemInFolder(path),
     lokasiData,
     auditAwal: () => hasilAuditAwal,
+    update: () => layananUpdate,
     log: loggerMain() ?? undefined,
     // AUD-17: frame pengirim yang sah = renderer build atau dev origin.
     pengirim: {
@@ -345,6 +351,94 @@ function createWindow(): void {
     void win.loadFile(rendererFile);
   }
   win.on('closed', () => (win = null));
+}
+
+/** Jeda cek update pertama agar startup & backup tidak berebut I/O. */
+const JEDA_CEK_UPDATE_MS = 20_000;
+/** Cek berkala selama aplikasi dibiarkan terbuka (6 jam). */
+const INTERVAL_CEK_UPDATE_MS = 6 * 60 * 60 * 1000;
+
+/**
+ * Siapkan auto-update. Hanya build terpasang (NSIS) yang didukung:
+ * - dev: `app.isPackaged === false` → electron-updater tidak punya metadata.
+ * - portable: tidak ada installer; arahkan operator ke halaman rilis.
+ *
+ * Kegagalan memuat electron-updater tidak boleh menghalangi aplikasi; status
+ * menjadi `tidak-didukung` dan pembukuan tetap berjalan normal.
+ */
+async function siapkanUpdate(lokasiAktif: LokasiData): Promise<void> {
+  const versiSaatIni = app.getVersion();
+  const log = loggerMain();
+  const tidakDidukung = (alasan: string): void => {
+    layananUpdate = new LayananUpdate({ versiSaatIni, updater: null, alasanTidakDidukung: alasan });
+  };
+
+  if (!app.isPackaged) {
+    tidakDidukung('Pemeriksaan pembaruan hanya tersedia di aplikasi terpasang.');
+    return;
+  }
+  if (lokasiAktif.mode === 'PORTABLE') {
+    tidakDidukung(
+      'Versi portable tidak mendukung pembaruan otomatis. Unduh versi terbaru dari halaman rilis.',
+    );
+    return;
+  }
+
+  try {
+    // Interop ESM→CJS: `electron-updater` mengekspor `autoUpdater` lewat
+    // `module.exports`; Node bisa menaruhnya di default (bukan named export).
+    const modul = (await import('electron-updater')) as unknown as {
+      autoUpdater?: import('electron-updater').AppUpdater;
+      default?: { autoUpdater?: import('electron-updater').AppUpdater };
+    };
+    const autoUpdater = modul.autoUpdater ?? modul.default?.autoUpdater;
+    if (!autoUpdater) {
+      log?.warn('[update] autoUpdater tidak tersedia pada modul electron-updater');
+      tidakDidukung('Fitur pembaruan tidak bisa dimuat pada aplikasi ini.');
+      return;
+    }
+    autoUpdater.logger = {
+      info: (m: unknown) => log?.info(`[update] ${String(m)}`),
+      warn: (m: unknown) => log?.warn(`[update] ${String(m)}`),
+      error: (m: unknown) => log?.error('[update]', m),
+      debug: () => {
+        /* chatter electron-updater tidak perlu masuk log operator */
+      },
+    };
+    layananUpdate = new LayananUpdate({
+      versiSaatIni,
+      updater: autoUpdater,
+      log,
+      // Data aman karena installer hanya mengganti file program. Backup +
+      // checkpoint tetap dilakukan best-effort agar WAL tidak tertinggal.
+      sebelumPasang: () => {
+        try {
+          const p = autoBackupHarian(db, lokasiAktif.backupsDir, 7);
+          log?.info(`[update] backup sebelum pasang: ${p}`);
+        } catch (e) {
+          log?.warn('[update] backup sebelum pasang gagal (lanjut)', e);
+        }
+        try {
+          db.pragma('wal_checkpoint(TRUNCATE)');
+        } catch (e) {
+          log?.warn('[update] checkpoint WAL sebelum pasang gagal (lanjut)', e);
+        }
+      },
+    });
+    layananUpdate.mulai();
+    const pertama = setTimeout(() => void layananUpdate?.cek(false), JEDA_CEK_UPDATE_MS);
+    const berkala = setInterval(
+      () => void layananUpdate?.cek(false),
+      INTERVAL_CEK_UPDATE_MS,
+    );
+    hentikanCekUpdate = () => {
+      clearTimeout(pertama);
+      clearInterval(berkala);
+    };
+  } catch (e) {
+    log?.warn('[update] electron-updater tidak bisa dimuat', e);
+    tidakDidukung('Fitur pembaruan tidak bisa dimuat pada aplikasi ini.');
+  }
 }
 
 function mulaiAplikasi(): void {
@@ -423,6 +517,7 @@ function mulaiAplikasi(): void {
       const n = seedDev(db);
       if (n > 0) loggerMain()?.info(`[seed-dev] ${n} baris transaksi dummy dimasukkan.`);
     }
+    await siapkanUpdate(lokasiAktif);
     registerIpc(buatIpcDeps());
     createWindow();
     app.on('activate', () => {
