@@ -648,6 +648,21 @@ Modul pinjaman LPD memisahkan **rencana** dari **realisasi**:
 sudah ada sebagai kredit 2050 di Saldo Awal; modul tidak membuat jurnal
 pencairan baru.
 
+**Model saldo periode Kartu Utang (T-PJ13).** Laporan tidak menyimpan saldo
+bulanan; saldo diturunkan dari `tanggal_mulai` + jurnal. Ada dua sumber:
+
+- **PENCAIRAN** (`jurnal_pencairan_id` terisi): `sisa_pokok_awal` adalah arus
+  kas pencairan. Bulan `tanggal_mulai` menampilkan komponen `pencairan` sebesar
+  `sisa_pokok_awal`; sebelum tanggal itu saldo 0.
+- **BERJALAN** (`jurnal_pencairan_id = NULL`): `sisa_pokok_awal` adalah
+  snapshot Saldo Awal 2050, bukan arus kas. Bulan `tanggal_mulai` menampilkan
+  komponen `saldo_awal_tercatat` dengan catatan “bukan arus kas”; sebelum
+  tanggal itu saldo 0.
+
+Identitas rantai: `saldo_akhir = saldo_awal + pencairan + saldo_awal_tercatat −
+pokok`. Total pembayaran, outstanding, dan jurnal/GL tidak berubah karena
+pembedaan sumber ini.
+
 ### Angka turunan (dihitung saat membaca)
 
 | Angka | Rumus |

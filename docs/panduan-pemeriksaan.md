@@ -380,6 +380,25 @@ seluruh pokok dan bunga baris sudah dibayar. Dashboard memakai sumber yang sama
 dengan **Perlu dibayar** (status angsuran), sehingga tunggakan bunga tidak lagi
 tampil sebagai “sisa Rp 0”.
 
+**Cara memeriksa saldo awal periode Kartu Utang.** Saldo awal periode tidak
+boleh mendahului `tanggal_mulai` pinjaman:
+
+- Periode yang berakhir sebelum `tanggal_mulai` harus menampilkan saldo awal,
+  saldo akhir, pencairan, dan seluruh mutasi **0** (empty state), bukan sisa
+  pokok penuh.
+- Pinjaman **PENCAIRAN** menampilkan kolom pencairan pada bulan `tanggal_mulai`;
+  saldo awal bulan itu 0 dan saldo akhir = pencairan − pokok bulan tersebut.
+- Pinjaman **BERJALAN** menampilkan **saldo awal tercatat** (snapshot
+  `sisa_pokok_awal`) pada bulan `tanggal_mulai` dengan catatan “bukan arus
+  kas”. Snapshot itu tidak boleh diperlakukan sebagai pembayaran, kas keluar,
+  atau arus kas.
+- Bulan berikutnya harus berantai: saldo awal bulan = saldo akhir bulan
+  sebelumnya. Bila periode dimulai setelah `tanggal_mulai`, saldo awal
+  diturunkan dari snapshot dan Kartu Utang memberi catatan asal saldo.
+  Total pokok/bunga/denda/kas keluar dan outstanding seluruh riwayat tidak
+  berubah karena penyesuaian tampilan ini. Cetak/PDF harus menunjukkan angka
+  yang sama dengan layar.
+
 **Cara membaca `PINJAMAN-KOREKSI-HEADER <id>`.** Aksi ini menandai koreksi
 **header** pinjaman BERJALAN: `sisa_pokok_awal`, `kreditur`, dan/atau `catatan`.
 `pokok_awal` dan `tanggal_mulai` tidak diubah. `data_lama_json` memuat

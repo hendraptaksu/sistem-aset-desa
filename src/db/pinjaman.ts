@@ -1333,6 +1333,9 @@ export function laporanMutasiPinjaman(
       akun_bunga: pinjaman.akun_bunga,
       sisa_pokok_awal: pinjaman.status === 'DIBATALKAN' ? 0 : pinjaman.sisa_pokok_awal,
       tanggal_mulai: pinjaman.tanggal_mulai,
+      // T-PJ13: pinjaman tanpa jurnal pencairan adalah saldo awal tercatat
+      // (BERJALAN), bukan arus kas pencairan pada periode laporan.
+      sumber: pinjaman.jurnal_pencairan_id ? 'PENCAIRAN' : 'BERJALAN',
     },
     jadwal: (pinjaman.angsuran ?? []).map((a) => ({
       id: a.id,

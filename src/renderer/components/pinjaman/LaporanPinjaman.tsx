@@ -107,6 +107,39 @@ export function LaporanPinjaman({
     batas: batasMutasi,
     list,
   });
+  // T-PJ13: pencairan/saldo awal tercatat juga dihitung sebagai mutasi agar
+  // bulan pencairan tidak dianggap "kosong".
+  const adaMutasi =
+    mutasi?.bulanan.some(
+      (b) =>
+        b.pembayaran.length > 0 ||
+        b.pencairan !== 0 ||
+        b.saldo_awal_tercatat !== 0,
+    ) ?? false;
+  const sebelumTanggalMulai = mutasi
+    ? mutasi.periode.sampai < mutasi.pinjaman.tanggal_mulai
+    : false;
+  const ringkasanPeriode: [string, number][] = mutasi
+    ? [
+        ['Saldo awal periode', mutasi.saldo_awal_periode],
+        ...(mutasi.total_pencairan !== 0
+          ? [['Pencairan', mutasi.total_pencairan] as [string, number]]
+          : []),
+        ...(mutasi.total_saldo_awal_tercatat !== 0
+          ? [
+              [
+                'Saldo awal tercatat',
+                mutasi.total_saldo_awal_tercatat,
+              ] as [string, number],
+            ]
+          : []),
+        ['Pokok dibayar', mutasi.total_pokok],
+        ['Bunga dibayar', mutasi.total_bunga],
+        ['Denda dibayar', mutasi.total_denda],
+        ['Total kas keluar', mutasi.total_kas_keluar],
+        ['Saldo akhir periode', mutasi.saldo_akhir_periode],
+      ]
+    : [];
 
   return (
     /* UI-A07: jangkar gulir untuk tombol "Kartu utang" di daftar pinjaman;
@@ -204,7 +237,11 @@ export function LaporanPinjaman({
           <p className="mt-2 text-sm text-stone-500">
             Belum ada pinjaman. Kartu utang muncul setelah pinjaman dicatat.
           </p>
-        ) : mutasi && mutasi.bulanan.every((b) => b.pembayaran.length === 0) ? (
+        ) : mutasi && sebelumTanggalMulai ? (
+          <p className="mt-2 text-sm text-stone-500">
+            Pinjaman belum mulai pada periode ini; saldo awal dan akhir 0.
+          </p>
+        ) : mutasi && !adaMutasi ? (
           <p className="mt-2 text-sm text-stone-500">
             Belum ada mutasi pada periode ini.
           </p>
@@ -212,15 +249,8 @@ export function LaporanPinjaman({
 
         {mutasi && (
           <>
-            <div className="mt-4 grid grid-cols-2 gap-2 text-[15px] md:grid-cols-6">
-              {[
-                ['Saldo awal periode', mutasi.saldo_awal_periode],
-                ['Pokok dibayar', mutasi.total_pokok],
-                ['Bunga dibayar', mutasi.total_bunga],
-                ['Denda dibayar', mutasi.total_denda],
-                ['Total kas keluar', mutasi.total_kas_keluar],
-                ['Saldo akhir periode', mutasi.saldo_akhir_periode],
-              ].map(([label, nilai]) => (
+            <div className="mt-4 grid grid-cols-2 gap-2 text-[15px] md:grid-cols-4">
+              {ringkasanPeriode.map(([label, nilai]) => (
                 <div
                   key={String(label)}
                   className="rounded-lg border border-stone-200 bg-stone-50 px-3 py-2"
@@ -235,8 +265,9 @@ export function LaporanPinjaman({
             <p className="mt-2 text-sm text-stone-600">
               {mutasi.pinjaman.kreditur} · {mutasi.periode.label} · sisa pokok
               seluruh riwayat <b>{formatRp(mutasi.outstanding)}</b>.
-              Saldo akhir periode = saldo awal − pokok dibayar; saldo berantai
-              bulan ke bulan.
+              Saldo akhir periode = saldo awal + pencairan + saldo awal tercatat
+              − pokok dibayar; saldo berantai bulan ke bulan. Pencairan dan
+              saldo awal tercatat hanya muncul pada bulan kejadiannya.
             </p>
 
             <div className="mt-4 overflow-x-auto">
@@ -249,6 +280,10 @@ export function LaporanPinjaman({
                   <tr className="border-b text-stone-500">
                     <th scope="col" className="py-2 pr-3">Bulan</th>
                     <th scope="col" className="py-2 pr-3 text-right">Saldo awal</th>
+                    <th scope="col" className="py-2 pr-3 text-right">Pencairan</th>
+                    <th scope="col" className="py-2 pr-3 text-right">
+                      Saldo awal tercatat
+                    </th>
                     <th scope="col" className="py-2 pr-3 text-right">Pokok</th>
                     <th scope="col" className="py-2 pr-3 text-right">Bunga</th>
                     <th scope="col" className="py-2 pr-3 text-right">Denda</th>
@@ -262,11 +297,26 @@ export function LaporanPinjaman({
                   {mutasi.bulanan.map((b) => (
                     <Fragment key={b.bulan}>
                       <tr className="border-b align-top last:border-0">
-                        <td className="py-2 pr-3 whitespace-nowrap font-semibold">
-                          {labelBulanMutasi(b.bulan)}
+                        <td className="py-2 pr-3 font-semibold">
+                          <div className="whitespace-nowrap">
+                            {labelBulanMutasi(b.bulan)}
+                          </div>
+                          {b.catatan_saldo && (
+                            <div className="max-w-56 text-helper font-normal text-stone-500">
+                              {b.catatan_saldo}
+                            </div>
+                          )}
                         </td>
                         <td className="py-2 pr-3 text-right whitespace-nowrap">
                           {formatRp(b.saldo_awal)}
+                        </td>
+                        <td className="py-2 pr-3 text-right whitespace-nowrap">
+                          {b.pencairan !== 0 ? formatRp(b.pencairan) : '—'}
+                        </td>
+                        <td className="py-2 pr-3 text-right whitespace-nowrap">
+                          {b.saldo_awal_tercatat !== 0
+                            ? formatRp(b.saldo_awal_tercatat)
+                            : '—'}
                         </td>
                         <td className="py-2 pr-3 text-right whitespace-nowrap">
                           {formatRp(b.pokok)}
@@ -316,7 +366,7 @@ export function LaporanPinjaman({
                         <tr className="border-b bg-stone-50 last:border-0">
                           {/* UI-A21: id konten yang dirujuk aria-controls. */}
                           <td
-                            colSpan={9}
+                            colSpan={11}
                             id={`pinjaman-mutasi-${b.bulan}`}
                             className="px-3 py-3"
                           >

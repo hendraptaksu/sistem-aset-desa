@@ -494,10 +494,20 @@ menampilkan mutasi pokok, bunga, denda, dan kas keluar setiap bulan. Pilih
 pinjaman, tahun, dan bulan (kosongkan bulan untuk satu tahun penuh; default
 tahun berjalan).
 
-- **Saldo awal** periode dihitung dari `sisa pokok awal - pokok jurnal yang
-  tanggalnya sebelum periode`. **Saldo akhir** bulan = saldo awal − pokok bulan
-  itu; saldo berantai bulan ke bulan dan berakhir sama dengan outstanding
-  pinjaman.
+- **Saldo awal** periode mengikuti tanggal mulai pinjaman. Sebelum tanggal
+  pencairan/pencatatan, saldo awal dan akhir **0** dan tidak ada baris
+  pembayaran; laporan menampilkan pesan bahwa pinjaman belum mulai.
+  - **Pinjaman pencairan baru** menampilkan kolom **Pencairan** sebesar sisa
+    pokok awal pada bulan pencairan (saldo awal bulan itu 0), lalu saldo
+    berantai bulan ke bulan.
+  - **Pinjaman sudah berjalan** tidak punya arus kas pencairan. Kolom **Saldo
+    awal tercatat** menampilkan snapshot sisa pokok pada bulan
+    `tanggal_mulai` dengan catatan “bukan arus kas”; angka itu tidak dihitung
+    sebagai pembayaran atau kas masuk.
+  - **Saldo akhir** bulan = saldo awal + pencairan + saldo awal tercatat −
+    pokok bulan itu; saldo berantai bulan ke bulan dan berakhir sama dengan
+    outstanding pinjaman. Total pembayaran dan outstanding tidak berubah karena
+    cara membaca saldo awal ini.
 - **Pokok** di laporan adalah penurunan akun `2050 HUTANG LAIN-LAIN`;
   **bunga** adalah beban akun bunga pinjaman; **denda** adalah beban denda; dan
   **kas keluar** adalah kredit kas/bank pada jurnal pembayaran yang tertaut.
