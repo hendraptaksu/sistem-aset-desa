@@ -2,9 +2,49 @@
 
 Semua perubahan penting pada proyek ini dicatat di file ini. Format mengikuti
 [Keep a Changelog](https://keepachangelog.com/id/1.1.0/). Versi aplikasi saat
-ini **2.2.0**, dirilis 2026-12-12.
+ini **2.3.0**, dirilis 2026-12-12.
 
 ## [Unreleased]
+
+## [2.3.0] — 2026-12-12
+
+Rilis ini menambahkan **pembaruan otomatis di aplikasi** untuk versi installer
+dan **demo web tanpa install**. Tidak ada perubahan skema database
+(`SCHEMA_VERSION` tetap `2`) maupun perubahan aturan posting jurnal.
+
+### Ditambahkan
+
+- **Pembaruan otomatis di aplikasi** (`electron-updater` + GitHub Releases):
+  banner **“Versi x.y.z tersedia”** dengan tombol **Unduh update** dan
+  **Pasang & mulai ulang**, progres unduhan, serta kartu **Pembaruan Aplikasi**
+  di Pengaturan. Unduhan tidak pernah otomatis; sebelum installer berjalan main
+  membuat backup harian dan `wal_checkpoint` (best-effort), lalu installer
+  hanya mengganti file program sehingga `pura.db` tidak berubah. Build
+  **portable** dan mode dev tidak didukung dan menampilkan alasannya.
+- **Demo web tanpa install** (`npm run web:serve`): menjalankan renderer yang
+  sama di browser dengan server HTTP yang memetakan `window.api.invoke` ke IPC
+  main, satu database SQLite bersama yang persisten, login PIN per cookie, dan
+  data contoh yang hanya diisi saat database masih kosong. Excel diunduh lewat
+  browser, PDF lewat dialog print. Backup/restore, buka folder, ganti PIN, dan
+  auto-update dinonaktifkan. **Bukan untuk data keuangan nyata**; panduan ada
+  di `docs/demo-web.md`.
+- **CI rilis** kini mengunggah `latest.yml` dan `*.blockmap`; nama artefak
+  Windows dibuat tanpa spasi agar cocok dengan GitHub Assets.
+
+### Diubah
+
+- Release flow: rilis baru hanya perlu dipublikasikan (bukan draft/prerelease)
+  agar aplikasi lama mendeteksinya. Dokumentasi teknis ada di
+  `docs/rilis.md` §4 dan panduan pengguna §4.
+
+### Verifikasi akhir
+
+- `npm run typecheck` lulus.
+- `npm test`: **114 file / 1.659 test lulus**.
+- `npm run build` lulus.
+- Dry-run packaging Windows menghasilkan `latest.yml`, `app-update.yml`, dan
+  `electron-updater` di `app.asar`.
+- Platform: diuji di **macOS**; build installer Windows dijalankan di CI.
 
 ## [2.2.0] — 2026-12-12
 

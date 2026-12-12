@@ -39,6 +39,8 @@ import { LockScreen } from './components/LockScreen.js';
 import { KodeDaruratModal } from './components/KodeDaruratModal.js';
 import { PengaturanTab } from './components/PengaturanTab.js';
 import { AuditAwalBanner } from './components/AuditAwalBanner.js';
+import { UpdateBanner } from './components/UpdateBanner.js';
+import { useUpdate } from './lib/useUpdate.js';
 import { Button, RING_FOKUS_GELAP } from './components/ui.js';
 import { DEFAULT_PENGATURAN } from '../core/pengaturan.js';
 import {
@@ -193,6 +195,8 @@ function AppShell() {
   // diminta setelah sesi terbuka karena kanal IPC-nya dijaga `perluBuka`.
   const [auditAwal, setAuditAwal] = useState<RingkasanAuditAwal | null>(null);
   const [auditAwalDitutup, setAuditAwalDitutup] = useState(false);
+  // Auto-update: status terbaru + aksi dipakai banner dan kartu Pengaturan.
+  const update = useUpdate();
   // AUD-19: plaintext kode darurat hanya hidup di state ini sampai modal ditutup.
   const [kodeDaruratBaru, setKodeDaruratBaru] = useState<string | null>(null);
   const [namaEntitas, setNamaEntitas] = useState(DEFAULT_PENGATURAN.namaEntitas);
@@ -772,6 +776,17 @@ function AppShell() {
             />
           </div>
         )}
+        {update.status && (
+          <div className="px-6 pt-4">
+            <UpdateBanner
+              status={update.status}
+              sibuk={update.sibuk}
+              onUnduh={() => void update.unduh()}
+              onPasang={() => void update.pasang()}
+              onCek={() => void update.cek()}
+            />
+          </div>
+        )}
         {tab === 'dashboard' ? (
           <>
             <div className="bg-emerald-950 px-6 pb-6 pt-6 text-white">
@@ -827,6 +842,14 @@ function AppShell() {
                 modeLanjutan={modeLanjutan}
                 onModeLanjutanBerubah={ubahModeLanjutan}
                 onPembukuanBerubah={muatNamaEntitas}
+                update={{
+                  status: update.status,
+                  sibuk: update.sibuk,
+                  error: update.error,
+                  onCek: () => void update.cek(),
+                  onUnduh: () => void update.unduh(),
+                  onPasang: () => void update.pasang(),
+                }}
               />
             )}
           </div>

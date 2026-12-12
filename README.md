@@ -5,7 +5,7 @@ dicatat sebagai **jurnal double-entry** (debit = kredit), lalu seluruh saldo,
 laba, dan laporan dihitung ulang dari jurnal. Tidak ada server, cloud, atau
 angka turunan yang disimpan mati.
 
-- **Versi:** 2.2.0
+- **Versi:** 2.3.0
 - **Teknologi:** Electron + React + TypeScript + SQLite (`better-sqlite3`)
 - **Platform:** Windows (installer NSIS dan portable); dev juga bisa di macOS/Linux
 - **Data:** satu file `pura.db` per instalasi
@@ -22,6 +22,18 @@ angka turunan yang disimpan mati.
 > atau backup-nya dapat membuka dan membaca data dengan alat SQLite biasa,
 > tanpa PIN. Lindungi file dengan akun OS, enkripsi disk, dan media backup yang
 > aman.
+
+### Demo web
+
+Untuk mencoba aplikasi tanpa install (satu database bersama, bukan untuk data
+nyata):
+
+```bash
+npm ci && npm run web:serve
+```
+
+Buka `http://localhost:8787` dan login dengan PIN demo (default `123456`).
+Panduan konfigurasi dan deploy ada di [`docs/demo-web.md`](docs/demo-web.md).
 
 ---
 
@@ -46,6 +58,9 @@ angka turunan yang disimpan mati.
   Neraca, Arus Kas, dan Panjar.
 - Backup database memakai `VACUUM INTO`; tersedia **Backup Lengkap** berisi
   database + `manifest.json` dalam satu folder.
+- **Pembaruan otomatis** untuk versi installer: saat rilis baru tersedia,
+  banner di aplikasi menawarkan **Unduh update** lalu **Pasang & mulai ulang**
+  tanpa perlu membuka browser. Data pembukuan tidak berubah.
 - Aplikasi selalu terkunci saat dibuka, memiliki auto-kunci idle, dan kunci
   otomatis saat laptop sleep/lock-screen.
 

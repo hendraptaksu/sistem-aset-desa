@@ -1,6 +1,6 @@
 # Panduan Pemeriksaan — Keuangan Pura Dalem Puri
 
-**Versi aplikasi:** 2.2.0  
+**Versi aplikasi:** 2.3.0  
 **Tanggal dokumen:** 2026-11-09  
 **Untuk:** akuntan pendamping/pemeriksa
 

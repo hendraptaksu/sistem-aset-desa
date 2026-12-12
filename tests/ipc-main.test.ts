@@ -243,14 +243,18 @@ const CHANNEL_IPC = [
   'tutup:list',
   'tutup:preview',
   'transaksi:posting',
+  'update:cek',
+  'update:pasang',
+  'update:status',
+  'update:unduh',
 ];
 
 describe('P2-7 — registrasi handler IPC', () => {
-  it('mendaftarkan seluruh 75 channel lewat deps.handle', () => {
+  it('mendaftarkan seluruh 79 channel lewat deps.handle', () => {
     const env = buatEnv();
-    expect(env.handlers.size).toBe(75);
+    expect(env.handlers.size).toBe(79);
     expect([...env.handlers.keys()].sort()).toEqual([...CHANNEL_IPC].sort());
-    expect(CHANNEL_IPC).toHaveLength(75);
+    expect(CHANNEL_IPC).toHaveLength(79);
   });
 
   it('DB-31: channel rekonsiliasi bank sudah tidak terdaftar', () => {
@@ -3593,5 +3597,45 @@ describe('T3.7 — daftar legacy dibatasi & audit pagination', () => {
       'audit-1',
     ]);
     expect(berikut.data.total).toBe(5);
+  });
+
+  it('update:status/cek/unduh/pasang meneruskan ke layanan update', async () => {
+    const panggilan: string[] = [];
+    const idle = { jenis: 'idle' as const, versiSaatIni: '2.2.0' };
+    const layanan = {
+      status: () => idle,
+      cek: async (manual?: boolean) => {
+        panggilan.push(`cek:${String(manual)}`);
+        return { jenis: 'terbaru' as const, versiSaatIni: '2.2.0' };
+      },
+      unduh: async () => {
+        panggilan.push('unduh');
+        return idle;
+      },
+      pasang: async () => {
+        panggilan.push('pasang');
+        return idle;
+      },
+    };
+    const env = buatEnv({ update: () => layanan });
+
+    expect((await env.panggil('update:status')).data).toEqual(idle);
+    expect((await env.panggil('update:cek')).data).toMatchObject({ jenis: 'terbaru' });
+    expect((await env.panggil('update:unduh')).data).toEqual(idle);
+    expect((await env.panggil('update:pasang')).data).toEqual(idle);
+    // Aksi dari UI selalu manual agar kegagalan tampil di banner.
+    expect(panggilan).toEqual(['cek:true', 'unduh', 'pasang']);
+    env.tutup();
+  });
+
+  it('update tanpa layanan mengembalikan status tidak didukung', async () => {
+    const env = buatEnv();
+    const status = await env.panggil('update:status');
+    expect(status.ok, status.error).toBe(true);
+    expect(status.data).toMatchObject({ jenis: 'tidak-didukung' });
+    expect((await env.panggil('update:cek')).data).toMatchObject({
+      jenis: 'tidak-didukung',
+    });
+    env.tutup();
   });
 });
