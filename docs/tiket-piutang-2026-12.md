@@ -20,10 +20,18 @@ commit, mis. `fix(piutang): peringatkan saldo 1050 minus (T-PT01)`.
 | T-PT01 | P1 | Guard saldo `1050` minus saat pelunasan/setoran | S | ✅ |
 | T-PT02 | P1 | Klasifikasi arus kas `1050` menjadi Operasi | S | ✅ |
 | T-PT03 | P2 | Regresi alur kas belum disetor + dokumentasi | S | ✅ |
+| T-PT04 | P1 | Guard `1050` untuk tanggal setelah jurnal + konteks koreksi | S | ⬜ |
+| T-PT05 | P2 | Validasi bentuk jurnal `PIUTANG` di backend | S | ⬜ |
+| T-PT06 | P2 | Sisa piutang di Terima Uang + pemeriksaan saldo negatif | M | ⬜ |
+| T-PT07 | P3 | Audit alasan jurnal manual `1050` + dokumentasi | S | ⬜ |
 
 Status: ⬜ belum · 🔶 berjalan · ✅ selesai · ⛔ batal
 
-## Aturan branch dan commit
+> **Seri lanjutan (audit 2026-12-11).** T-PT04–T-PT07 tidak mengubah alur
+> D1–D5. Fokusnya menutup celah guard pada koreksi/backdate, menegakkan bentuk
+> jurnal `PIUTANG` di backend, dan memperjelas visibilitas saldo `1050`.
+
+## Aturan branch dan commit (T-PT01–T-PT03)
 
 - Satu branch integrasi: **`fix/piutang-2026-12`** dari `dev`.
 - Satu tiket = satu commit, dengan ID tiket di judul commit, mis.
@@ -203,6 +211,192 @@ itu perubahan alur di luar seri ini.
   - Test regresi di atas lolos.
   - Dokumentasi tidak lagi menyebut pelunasan `1050` sebagai Investasi.
   - Tidak ada perubahan kode produksi selain yang sudah dicakup T-PT01/T-PT02.
+
+---
+
+## Aturan branch seri lanjutan
+
+- Branch integrasi baru: **`fix/piutang-2026-12-02`** dari `dev`
+  (`fix/piutang-2026-12` untuk T-PT01–T-PT03 sudah di-merge).
+- Satu tiket = satu commit, dengan ID tiket di judul commit, mis.
+  `fix(piutang): guard 1050 setelah tanggal jurnal (T-PT04)`.
+- Urutan yang disarankan: T-PT04 → T-PT05 → T-PT06 → T-PT07.
+- `main` tidak disentuh; merge ke `dev` setelah semua tiket selesai.
+
+---
+
+## T-PT04 · Guard `1050` untuk tanggal setelah jurnal + konteks koreksi
+
+- **Prioritas:** P1 — alur normal aman, tetapi koreksi/backdate bisa membuat
+  saldo `1050` negatif tanpa peringatan.
+- **Latar (audit 2026-12-11):** T-PT01 hanya memeriksa
+  `saldoPiutang + deltaPiutang` pada **tanggal jurnal**. Jurnal yang
+  di-backdate dan jurnal koreksi bisa mengubah saldo di tanggal setelahnya
+  tanpa pernah diperiksa. `koreksiDanIsiUlang` juga hanya menyesuaikan
+  `saldoKas`, bukan `saldoPiutang`.
+- **Bukti probe:**
+  1. Catat Rp 1.000 → pelunasan Rp 1.000 → koreksi Catat menjadi Rp 500:
+     `koreksiDanIsiUlang` tersimpan **tanpa peringatan**; saldo `1050` akhir
+     **−Rp 500**.
+  2. Catat Rp 1.000 → pelunasan Rp 1.000 → `reverseJurnal` Catat (tanggal
+     default = tanggal asli): tersimpan **tanpa peringatan**; saldo `1050`
+     akhir **−Rp 1.000**.
+  3. Catat Rp 1.000 (5 Jan) → pelunasan Rp 1.000 (10 Jan) → pelunasan Rp 500
+     di-backdate ke 7 Jan: **tanpa peringatan**; saldo 10 Jan **−Rp 500**.
+  4. Koreksi pelunasan Rp 1.000 → Rp 500: peringatan palsu
+     “Piutang (1050) akan menjadi minus Rp 500”, padahal saldo akhir
+     seharusnya **+Rp 500**.
+- **Akar masalah:**
+  - `src/core/posting.ts` (~L514–525) hanya memeriksa saldo pada tanggal
+    jurnal; belum ada `piutangMinimumSetelah` seperti `kasMinimumSetelah`
+    (`src/db/posting.ts`, ~L170–194).
+  - `src/db/reversal.ts` (~L460–474, `koreksiDanIsiUlang`) hanya menyesuaikan
+    `saldoKas` untuk jurnal balik/pengganti; `saldoPiutang` tidak ikut
+    disesuaikan. Akibatnya jurnal pengganti bisa lolos tanpa peringatan
+    (*false negative*) atau memunculkan peringatan palsu (*false positive*).
+- **Perbaikan:**
+  1. Tambah `piutangMinimumSetelah?: number` di `PostingContext`: minimum
+     cumulative sum `debit - kredit` akun `1050` untuk jurnal bertanggal
+     **setelah** tanggal jurnal (≤ 0). Pola sama dengan `kasMinimumSetelah`.
+  2. Hitung di `buatKonteksPosting` dari query `jurnal`/`jurnal_baris` yang
+     sudah ada; agregasi per jurnal agar debit/kredit dalam satu jurnal tidak
+     menghasilkan minus semu.
+  3. Di `validasiJurnal`, hitung
+     `saldoTerburuk = saldoPiutang + deltaPiutang + piutangMinimumSetelah`;
+     peringatkan bila < 0. Pesan menyebut nominal dan tanggal/periode yang
+     menjadi minus.
+  4. Di `koreksiDanIsiUlang`, tambahkan delta `1050` jurnal balik ke konteks
+     pengganti dan delta pengganti ke konteks balik bila tanggalnya saling
+     mendahului — setara dengan perlakuan `saldoKas` saat ini.
+  5. Pertimbangkan helper yang sama untuk `2060` agar pola guard tidak
+     bercabang; minimal jangan mengubah perilaku guard `2060`.
+- **Batas desain:** tetap **peringatan**, bukan hard error (D2). Tidak ada
+  perubahan skema/`SCHEMA_VERSION`; alur D3/D4 tidak diubah.
+- **Acceptance:**
+  - Setoran melebihi saldo pada tanggal jurnal tetap memunculkan peringatan
+    seperti T-PT01.
+  - Pelunasan yang di-backdate dan membuat saldo tanggal setelahnya negatif
+    memunculkan peringatan; tetap bisa disimpan setelah konfirmasi + alasan.
+  - Reversal Catat Piutang setelah pelunasan memunculkan peringatan.
+  - Koreksi Catat Piutang ke bawah setelah pelunasan memunculkan peringatan.
+  - Koreksi pelunasan ke bawah **tidak** memunculkan peringatan palsu bila
+    saldo akhir cukup; bila benar-benar kurang, nominal peringatan sesuai
+    saldo akhir.
+  - Guard kas dan `2060` yang ada tidak berubah.
+- **Verifikasi:**
+  - `tests/posting.test.ts`: unit guard minimum setelah tanggal.
+  - `tests/ipc-main.test.ts`: regresi konfirmasi + alasan untuk kasus
+    backdate/reversal.
+  - `tests/reversal.test.ts`: koreksi Catat ke bawah dan koreksi pelunasan,
+    termasuk kasus yang sebelumnya *false positive*.
+  - `npm test`, `npm run typecheck`, `npm run build` lolos.
+
+---
+
+## T-PT05 · Validasi bentuk jurnal `PIUTANG` di backend
+
+- **Prioritas:** P2 — mencegah jurnal `PIUTANG` yang salah bentuk lolos lewat
+  jalur IPC, meskipun UI normal tidak menghasilkannya.
+- **Bukti probe:** `postingJurnal` menerima `jenis: 'PIUTANG'` dengan baris
+  **D 1050 / K 3000** (modal) tanpa error dan tanpa peringatan.
+- **Akar masalah:** `src/core/posting.ts` (~L369–370) hanya memastikan akun
+  `1050` ada di daftar akun jurnal, bukan arah dan lawannya.
+  `src/main/validation.ts` (~L907–913) mengizinkan `PIUTANG` lewat
+  `transaksi:posting`, dan `src/main/ipc.ts` (~L735–747) memperlakukannya
+  sebagai jalur resmi sehingga peringatan jurnal manual `1050` dilewati.
+- **Aturan yang harus ditegakkan untuk `jenis = PIUTANG`:**
+  - minimal satu baris **debit `1050` > 0**;
+  - tidak ada baris **kredit `1050`**;
+  - semua akun lawan bertipe **PENDAPATAN** dan berada di sisi **kredit**;
+  - total debit = total kredit (sudah diperiksa validator umum).
+- **Perbaikan:**
+  1. Tambah pemeriksaan bentuk di cabang `jenis === 'PIUTANG'` pada
+     `validasiJurnal` dengan pesan yang menyebut bentuk yang benar.
+  2. Jangan mengubah jalur `UMUM`: koreksi `1050` lama oleh akuntan tetap
+     boleh lewat Jurnal Umum dengan konfirmasi + alasan.
+  3. Opsional (bila tidak terlalu melebar): bila `1050` muncul di `TERIMA`,
+     wajibkan bentuk `D kas/bank / K 1050`; jurnal `BAYAR` yang memakai `1050`
+     ditolak karena pelunasan piutang bukan pengeluaran.
+- **Acceptance:**
+  - `D 1050 / K 3000`, `D 1050 / K 2050`, `D 1050 / K 1040`, dan
+    `D 1050 / K 1050` ditolak dengan pesan jelas.
+  - `D 1050 / K PENDAPATAN` dari form Catat Piutang tetap lolos.
+  - Jurnal `UMUM` `1050` untuk koreksi data lama tetap bisa disimpan setelah
+    konfirmasi + alasan.
+  - Test baru mencakup jalur `transaksi:posting` dan `postingJurnal` langsung.
+- **Catatan:** UI normal sudah benar (`buatJurnalCatatPiutang` hanya menerima
+  akun PENDAPATAN); tiket ini adalah pertahanan berlapis di backend, bukan
+  perubahan alur pengguna.
+
+---
+
+## T-PT06 · Sisa piutang di Terima Uang + pemeriksaan saldo negatif
+
+- **Prioritas:** P2 — mencegah kelebihan setoran dan membuat saldo `1050`
+  negatif terlihat sebelum menjadi masalah.
+- **Masalah:**
+  - Form **Terima Uang** tidak menampilkan sisa `1050`; baru ada peringatan
+    setelah submit. Form **Bayar Utang** sudah punya `SisaUtangUsahaInfo` dan
+    tombol “isi sisa” (`src/renderer/components/TransaksiForm.tsx`, ~L285–291).
+  - Dashboard menampilkan **Saldo Kas & Bank** yang memang tidak memasukkan
+    `1050`, tetapi tidak menampilkan saldo piutang/kas belum disetor.
+  - `auditIntegritas` tidak memeriksa saldo `1050` negatif, sehingga koreksi
+    yang salah bisa lolos tanpa temuan.
+- **Area:**
+  - `src/renderer/components/TransaksiForm.tsx` — pemuat dan panel sisa
+    piutang saat sumber `1050` dipilih; pola `buatPemuatSisaUtang` dan
+    `SisaUtangUsahaInfo` bisa dipakai ulang.
+  - `src/renderer/components/DashboardTab.tsx` /
+    `src/features/dashboard/dashboard.ts` — kartu ringkas “Piutang / kas belum
+    disetor” (opsional, tetapi disarankan karena ini use case utama).
+  - `src/core/reports.ts` atau `src/db/integritas.ts` — temuan/peringatan
+    non-blok untuk saldo `1050` negatif.
+- **Acceptance:**
+  - Saat sumber `1050` dipilih, form menampilkan saldo `1050` s/d tanggal
+    transaksi; berubah saat tanggal diubah dan hasil lama tidak menimpa
+    tanggal baru.
+  - Bila nominal melebihi saldo, operator melihat petunjuk sebelum submit;
+    peringatan backend T-PT01 tetap menjadi pengaman terakhir.
+  - Saldo `1050` negatif terlihat di laporan atau audit integritas sebagai
+    temuan non-blok (jangan memblokir tutup buku tanpa keputusan baru).
+  - Perilaku sisa utang `2060` tidak berubah.
+- **Catatan:** tetap tanpa subledger per petugas (D5); yang ditampilkan hanya
+  saldo agregat.
+
+---
+
+## T-PT07 · Audit alasan jurnal manual `1050` + dokumentasi
+
+- **Prioritas:** P3 — jejak audit dan kejelasan istilah, bukan kesalahan
+  perhitungan.
+- **Masalah:**
+  - `peringatanAkunLama` untuk jurnal manual `1050` dibuat di IPC
+    (`src/main/ipc.ts`, ~L737–747), bukan di `validasiJurnal`. Akibatnya
+    `dataAuditJurnal` (`src/db/posting.ts`, ~L248–262) tidak menyimpan
+    `peringatan`/`alasanPeringatan` bila jurnal itu tidak memicu peringatan
+    validator lain. Alasan konfirmasi operator hilang dari audit.
+  - `docs/panduan-pemeriksaan.md` (~L114–117) menyebut “saldo 1050 muncul di
+    Arus Kas”; yang muncul adalah baris arus kas dengan lawan `1050`, bukan
+    saldo akun.
+  - Teks UI Catat Piutang masih “uangnya belum diterima”, sedangkan catatan
+    instalasi memakai narasi “uang sudah diterima petugas, belum disetor”.
+- **Perbaikan:**
+  1. Teruskan peringatan jurnal manual `1050` ke lapisan posting/audit
+     (mis. lewat `opsi.peringatanTambahan` atau bentuk hasil validasi yang
+     sama) agar `alasanPeringatan` tercatat di `data_baru_json`.
+  2. Perbaiki kalimat panduan pemeriksaan: Arus Kas menampilkan **transaksi
+     pelunasan** dengan lawan `1050`, bukan saldo akun `1050`.
+  3. Samakan narasi UI/panduan: `1050` adalah piutang petugas / kas belum
+     disetor; label menu tetap **Catat Piutang** (D1).
+- **Acceptance:**
+  - Jurnal manual `1050` yang dikonfirmasi menyimpan `peringatan` dan
+    `alasanPeringatan` di audit, meskipun tidak ada peringatan validator lain.
+  - Dokumentasi tidak lagi menyiratkan saldo `1050` ada di Arus Kas.
+  - Tidak ada perubahan label UI yang disepakati (D1).
+- **Verifikasi:**
+  - `tests/ipc-main.test.ts`: audit jurnal manual `1050`.
+  - `tests/dokumentasi.test.ts` dan pemeriksaan teks panduan.
+  - `npm test`, `npm run typecheck`, `npm run build` lolos.
 
 ---
 
