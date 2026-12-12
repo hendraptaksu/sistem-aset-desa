@@ -17,7 +17,7 @@ commit, mis. `fix(pinjaman): koreksi Saldo Awal 2050 saat hapus BERJALAN (T-PJ09
 
 | ID | Prioritas | Ringkasan | Branch | Usaha | Status |
 |----|-----------|-----------|--------|-------|--------|
-| T-PJ09 | P1 | Hapus pinjaman BERJALAN harus menjaga/menjelaskan Saldo Awal 2050 | `fix/pinjaman-audit-2026-12` | M | ⬜ |
+| T-PJ09 | P1 | Hapus pinjaman BERJALAN harus menjaga/menjelaskan Saldo Awal 2050 | `fix/pinjaman-audit-2026-12` | M | ✅ |
 | T-PJ10 | P1 | Keputusan dan penerapan basis bunga/denda: kas atau akrual | `docs/pinjaman-basis-bunga` | L | ⏸ |
 | T-PJ11 | P1 | Koreksi `sisa_pokok_awal` pinjaman BERJALAN setelah ada pembayaran | `fix/pinjaman-audit-2026-12` | L | ⬜ |
 | T-PJ12 | P2 | Status Lunas/Aktif dan dashboard mengikuti seluruh angsuran | `fix/pinjaman-audit-2026-12` | M | ⬜ |

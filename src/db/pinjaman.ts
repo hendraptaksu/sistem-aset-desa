@@ -37,6 +37,7 @@ import {
   akunBolehDiposting,
 } from './coa.js';
 import {
+  rekonsiliasiGl2050,
   saldoAwal2050,
   totalSisaPokokBerjalan,
 } from './pinjamanRekonsiliasi.js';
@@ -2233,13 +2234,29 @@ export function koreksiJadwalSisaPinjaman(
   }
 }
 
-export type HapusPinjamanBerjalanInput = { id: string; alasan: string };
+export type HapusPinjamanBerjalanInput = {
+  id: string;
+  alasan: string;
+  /**
+   * T-PJ09: konfirmasi sadar bahwa Saldo Awal 2050 TIDAK ikut dihapus.
+   * Wajib bila `sisa_pokok_awal > 0` dan Saldo Awal 2050 masih > 0.
+   */
+  konfirmasiSaldoAwal?: boolean;
+};
 
 /** Snapshot lengkap sebelum hard delete; disimpan di audit `PINJAMAN-HAPUS`. */
 export type SnapshotHapusPinjamanBerjalan = {
   pinjaman: Pinjaman;
   angsuran: PinjamanAngsuran[];
   pembayaran: PinjamanBayar[];
+  /** T-PJ09: operator sudah mengonfirmasi konsekuensi Saldo Awal 2050. */
+  konfirmasiSaldoAwal: boolean;
+  /** T-PJ09: kredit neto 2050 grup SALDO_AWAL saat penghapusan. */
+  saldoAwal2050SaatHapus: number;
+  /** T-PJ09: sisa pokok awal pinjaman yang dihapus (sen). */
+  sisaPokokAwal: number;
+  /** T-PJ09: kredit neto 2050 seluruh Buku Besar saat penghapusan. */
+  gl2050SaatHapus: number;
 };
 
 export type HasilHapusPinjamanBerjalan = HasilPinjaman & {
@@ -2259,6 +2276,12 @@ export type HasilHapusPinjamanBerjalan = HasilPinjaman & {
  * Sebelum menghapus, snapshot pinjaman + seluruh angsuran + pembayaran
  * ditulis ke audit `PINJAMAN-HAPUS` dalam transaksi yang sama sehingga
  * penghapusan tetap dapat ditelusuri dan dibatalkan secara manual bila perlu.
+ *
+ * T-PJ09: Saldo Awal 2050 dan GL TIDAK berubah oleh hard delete. Karena itu
+ * pinjaman BERJALAN dengan `sisa_pokok_awal > 0` yang masih tercermin di
+ * Saldo Awal 2050 wajib dikonfirmasi eksplisit; snapshot audit menyimpan
+ * nilai 2050 saat hapus agar temuan integritas dapat menjelaskan kelebihan
+ * saldo setelah pinjaman hilang.
  */
 export function hapusPinjamanBerjalan(
   db: Database.Database,
@@ -2309,10 +2332,34 @@ export function hapusPinjamanBerjalan(
             'Gunakan pembatalan/reversal jurnal, bukan hapus pinjaman.',
         );
 
+      // T-PJ09: hard delete tidak mengoreksi Saldo Awal 2050. Bila pinjaman
+      // berjalan masih tercermin di saldo pembukaan, minta konfirmasi sadar
+      // agar operator tidak merasa kewajiban ikut hilang dari Neraca.
+      const saldoAwal = saldoAwal2050(db);
+      const sisaPokokAwal = Number(pinjaman.sisa_pokok_awal ?? 0) || 0;
+      const konfirmasiSaldoAwal = input?.konfirmasiSaldoAwal === true;
+      if (
+        sisaPokokAwal > 0 &&
+        saldoAwal > 0 &&
+        !konfirmasiSaldoAwal
+      )
+        return gagal(
+          'Saldo Awal 2050 tidak ikut berubah saat pinjaman dihapus. ' +
+            `Pinjaman ini masih tercermin di Saldo Awal 2050 ` +
+            `(${formatRp(saldoAwal)}) dan GL 2050. Centang konfirmasi ` +
+            'Saldo Awal untuk melanjutkan, atau koreksi lewat Wizard ' +
+            'Saldo Awal bila pinjaman ini tidak pernah ada.',
+        );
+
+      const gl2050SaatHapus = rekonsiliasiGl2050(db).gl_2050;
       const snapshot: SnapshotHapusPinjamanBerjalan = {
         pinjaman,
         angsuran: pinjaman.angsuran ?? [],
         pembayaran,
+        konfirmasiSaldoAwal,
+        saldoAwal2050SaatHapus: saldoAwal,
+        sisaPokokAwal,
+        gl2050SaatHapus,
       };
 
       const hapus = db.prepare('DELETE FROM pinjaman WHERE id = ?').run(id);

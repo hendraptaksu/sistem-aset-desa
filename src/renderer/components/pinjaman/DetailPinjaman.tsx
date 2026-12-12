@@ -443,7 +443,9 @@ export function DetailPinjaman({
                     <p className="text-helper text-stone-500">
                       Hanya untuk salah ketik saat input. Pinjaman
                       yang sudah punya pembayaran atau jurnal tidak
-                      dapat dihapus.
+                      dapat dihapus. Saldo Awal 2050 tidak ikut
+                      berubah; koreksi lewat Wizard Koreksi Saldo
+                      Awal bila perlu.
                     </p>
                   </div>
                 ) : pembayaranBelumDimuat ? (

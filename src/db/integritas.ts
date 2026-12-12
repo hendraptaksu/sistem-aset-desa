@@ -34,6 +34,11 @@
 // outstanding pinjaman 0 tetapi masih ada angsuran BELUM/SEBAGIAN (hanya
 // mungkin lewat pembayaran pelunasan tanpa `angsuran_id` dari pustaka/SQL).
 // Kondisi aneh tetapi tidak merusak GL, jadi temuannya non-blok.
+// T-PJ09 menambahkan temuan `PINJAMAN_HAPUS_SALDO_AWAL_BELUM_DIKOREKSI`:
+// audit `PINJAMAN-HAPUS` menyimpan pinjaman berjalan yang sisa pokoknya masih
+// tercermin di Saldo Awal/GL 2050. Hard delete tidak mengoreksi 2050, jadi
+// kelebihan 2050 setelah hapus harus diperiksa. Temuan ini non-blok karena
+// kelebihan 2050 juga bisa berasal dari utang non-LPD yang sah.
 // T-PT06 menambahkan temuan `SALDO_PIUTANG_NEGATIF`: saldo 1050 (piutang / kas
 // belum disetor) negatif berarti setoran melebihi piutang yang dicatat. Temuan
 // ini non-blok agar tutup buku tidak terkunci oleh koreksi yang masih dibenahi.
@@ -114,6 +119,7 @@ export type KodeTemuan =
   | 'REKONSILIASI_PANJAR_GL_SELISIH'
   | 'REKONSILIASI_PINJAMAN_SELISIH'
   | 'PINJAMAN_OUTSTANDING_NOL_ANGSURAN_BELUM_LUNAS'
+  | 'PINJAMAN_HAPUS_SALDO_AWAL_BELUM_DIKOREKSI'
   | 'SNAPSHOT_TUTUP_BERUBAH'
   | 'NERACA_TIDAK_SEIMBANG'
   | 'NERACA_SALDO_SELISIH'
@@ -2024,6 +2030,77 @@ export function auditIntegritas(db: Database.Database): HasilAuditIntegritas {
           kekurangan_gl: agregatGl.kekurangan,
         },
       });
+    }
+
+    // T-PJ09: hard delete pinjaman BERJALAN tidak mengurangi Saldo Awal/GL
+    // 2050. Bila audit `PINJAMAN-HAPUS` masih meninggalkan kelebihan 2050
+    // minimal sebesar sisa pokok yang dihapus, ingatkan pemeriksa sampai ada
+    // koreksi Saldo Awal atau pinjaman pengganti. Kelebihan 2050 dapat pula
+    // berasal dari utang non-LPD, jadi ini peringatan periksa — bukan vonis.
+    if (tabelAda(db, 'audit_log')) {
+      const auditHapus = db
+        .prepare(
+          `SELECT id, aksi, tanggal, ref_id, data_lama_json
+             FROM audit_log
+            WHERE aksi LIKE 'PINJAMAN-HAPUS %'
+            ORDER BY tanggal, id`,
+        )
+        .all() as {
+        id: string;
+        aksi: string;
+        tanggal: string;
+        ref_id: string;
+        data_lama_json: string;
+      }[];
+      const selisihGl = agregatGl.selisih;
+      for (const audit of auditHapus) {
+        type SnapshotHapusAudit = {
+          sisaPokokAwal?: unknown;
+          pinjaman?: { sisa_pokok_awal?: unknown };
+        };
+        let snapshot: SnapshotHapusAudit;
+        try {
+          snapshot = JSON.parse(audit.data_lama_json) as SnapshotHapusAudit;
+        } catch {
+          // Snapshot audit rusak tidak boleh membuat audit integritas gagal;
+          // temuan snapshot lain tetap dilaporkan oleh pemeriksaan terpisah.
+          continue;
+        }
+        const angka = (v: unknown): number => {
+          const n = Number(v ?? 0);
+          return Number.isFinite(n) ? n : 0;
+        };
+        // Audit lama belum punya field `sisaPokokAwal`; fallback ke snapshot
+        // pinjaman agar data sebelum T-PJ09 tetap terbaca.
+        const sisaPokokAwal =
+          angka(snapshot.sisaPokokAwal) ||
+          angka(snapshot.pinjaman?.sisa_pokok_awal);
+        if (sisaPokokAwal <= 0 || selisihGl < sisaPokokAwal) continue;
+        temuan.push({
+          kode: 'PINJAMAN_HAPUS_SALDO_AWAL_BELUM_DIKOREKSI',
+          pesan:
+            `Audit ${audit.aksi} menghapus pinjaman berjalan dengan sisa ` +
+            `pokok awal ${formatRp(sisaPokokAwal)}. Saldo Awal/GL 2050 tidak ` +
+            `berkurang saat hapus: kredit neto 2050 Buku Besar ` +
+            `${formatRp(agregatGl.gl_2050)} masih melebihi outstanding seluruh ` +
+            `pinjaman ${formatRp(agregatGl.outstanding_pinjaman)} sebesar ` +
+            `${formatRp(selisihGl)}, minimal sebesar nilai yang dihapus. ` +
+            'Kelebihan 2050 juga bisa berasal dari utang non-LPD, jadi ini ' +
+            'peringatan periksa, bukan vonis. Bila pinjaman ini tidak pernah ' +
+            'ada, koreksi lewat Wizard Koreksi Saldo Awal; bila diganti, ' +
+            'catat pinjaman pengganti. Aplikasi tidak mengoreksi otomatis.',
+          detail: {
+            audit_id: audit.id,
+            aksi: audit.aksi,
+            tanggal: audit.tanggal,
+            pinjaman_id: audit.ref_id,
+            sisa_pokok_awal: sisaPokokAwal,
+            gl_2050: agregatGl.gl_2050,
+            outstanding_pinjaman: agregatGl.outstanding_pinjaman,
+            selisih: selisihGl,
+          },
+        });
+      }
     }
 
     // T-B09: skema mengizinkan `pinjaman_bayar.angsuran_id` NULL (pelunasan)

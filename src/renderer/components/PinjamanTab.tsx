@@ -405,11 +405,16 @@ export function PinjamanTab() {
       {p.targetHapusBerjalan && (
         <ModalHapusBerjalan
           target={p.targetHapusBerjalan}
+          info={p.infoHapusBerjalan}
+          infoBusy={p.infoHapusBerjalanBusy}
           alasan={p.alasanHapusBerjalan}
+          konfirmasiSaldoAwal={p.konfirmasiSaldoAwalHapus}
+          perluKonfirmasiSaldoAwal={p.perluKonfirmasiSaldoAwalHapus}
           err={p.hapusBerjalanErr}
           busy={p.hapusBerjalanBusy}
           onTutup={p.tutupHapusBerjalan}
           onAlasan={p.setAlasanHapusBerjalan}
+          onKonfirmasiSaldoAwal={p.setKonfirmasiSaldoAwalHapus}
           onSimpan={p.simpanHapusBerjalan}
         />
       )}

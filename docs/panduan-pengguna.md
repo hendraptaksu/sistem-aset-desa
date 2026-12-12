@@ -342,6 +342,30 @@ dibatalkan, masukkan kembali pembayaran yang benar melalui **Bayar Angsuran**.
 > ada pembayaran aktif yang terkait. Pinjaman **Sudah berjalan** tidak memiliki
 > jurnal pencairan baru untuk dibatalkan.
 
+#### Menghapus pinjaman berjalan (salah ketik input)
+
+Tombol **Hapus pinjaman berjalan** hanya untuk membetulkan salah ketik saat
+mencatat pinjaman mode **Sudah berjalan** yang belum memiliki pembayaran
+maupun jurnal. Pinjaman dengan pembayaran (termasuk yang sudah dibatalkan)
+atau jurnal tertaut tidak dapat dihapus; benahi lewat pembatalan/koreksi.
+
+1. Buka detail pinjaman, lalu klik **Hapus pinjaman berjalan**.
+2. Modal menampilkan **sisa pokok awal**, **Saldo Awal 2050 saat ini**, dan
+   **GL 2050 saat ini**, disertai peringatan: **Saldo Awal 2050 tidak
+   berubah** saat pinjaman dihapus. Bila `sisa_pokok_awal > 0` dan Saldo Awal
+   2050 masih berisi, centang konfirmasi Saldo Awal.
+3. Isi **alasan penghapusan** minimal 5 karakter, lalu klik **Hapus pinjaman**.
+4. Setelah dihapus, periksa kembali 2050. Bila pinjaman ini ternyata **tidak
+   pernah ada**, koreksi Saldo Awal melalui **Wizard Koreksi Saldo Awal**;
+   bila pinjaman diganti, catat pinjaman pengganti. Jangan membiarkan 2050
+   lebih besar dari daftar pinjaman tanpa penjelasan.
+
+Penghapusan tidak membuat jurnal dan tidak menghapus kewajiban di Neraca.
+Snapshot pinjaman, jadwal, nilai 2050 saat hapus, dan konfirmasi operator
+tersimpan di audit `PINJAMAN-HAPUS`. Selama kelebihan 2050 belum dijelaskan,
+audit integritas menampilkan peringatan
+`PINJAMAN_HAPUS_SALDO_AWAL_BELUM_DIKOREKSI` (non-blok, tetapi wajib diperiksa).
+
 #### Mengoreksi jadwal sisa setelah ada pembayaran
 
 Gunakan tombol **Koreksi jadwal sisa** di halaman detail bila tenor atau nominal

@@ -1,26 +1,42 @@
 import type { Pinjaman } from '../../../core/types.js';
 import { formatRp } from '../../../utils/format.js';
+import type { InfoHapusBerjalanApi } from '../../lib/api.js';
 import { Button, ErrorBox, Field, Modal, TextArea } from '../ui.js';
 
 export type ModalHapusBerjalanProps = {
   target: Pinjaman;
+  /** T-PJ09: angka 2050 baca-saja; `null` saat masih dimuat/gagal. */
+  info: InfoHapusBerjalanApi | null;
+  infoBusy: boolean;
   alasan: string;
+  konfirmasiSaldoAwal: boolean;
+  perluKonfirmasiSaldoAwal: boolean;
   err: string | null;
   busy: boolean;
   onTutup: () => void;
   onAlasan: (alasan: string) => void;
+  onKonfirmasiSaldoAwal: (nilai: boolean) => void;
   onSimpan: () => void;
 };
 
 export function ModalHapusBerjalan({
   target,
+  info,
+  infoBusy,
   alasan,
+  konfirmasiSaldoAwal,
+  perluKonfirmasiSaldoAwal,
   err,
   busy,
   onTutup,
   onAlasan,
+  onKonfirmasiSaldoAwal,
   onSimpan,
 }: ModalHapusBerjalanProps) {
+  const sisaPokokAwal = info?.sisa_pokok_awal ?? target.sisa_pokok_awal;
+  const bolehSimpan =
+    alasan.trim().length >= 5 &&
+    (!perluKonfirmasiSaldoAwal || konfirmasiSaldoAwal);
   return (
     <Modal
       judul="Hapus pinjaman berjalan"
@@ -33,7 +49,8 @@ export function ModalHapusBerjalan({
           </p>
           <p>
             Pinjaman beserta seluruh jadwal angsurannya dihapus. Snapshot
-            lengkap tetap dicatat di audit PINJAMAN-HAPUS beserta alasannya.
+            lengkap dan konfirmasi Saldo Awal tetap dicatat di audit
+            PINJAMAN-HAPUS beserta alasannya.
           </p>
         </div>
       }
@@ -43,10 +60,50 @@ export function ModalHapusBerjalan({
     >
       <div className="space-y-3">
         <p className="text-sm text-stone-600">
-          Pinjaman: {target.kreditur}; sisa pokok{' '}
-          {formatRp(target.sisa_pokok_awal)};{' '}
+          Pinjaman: {target.kreditur}; sisa pokok {formatRp(sisaPokokAwal)};{' '}
           {target.angsuran?.length ?? 0} angsuran.
         </p>
+        <div
+          className="space-y-1 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900"
+          data-testid="hapus-berjalan-2050"
+        >
+          <p className="font-semibold">Konsekuensi Saldo Awal 2050</p>
+          {infoBusy ? (
+            <p>Memuat angka Saldo Awal 2050…</p>
+          ) : info ? (
+            <ul className="list-disc space-y-0.5 pl-5">
+              <li>Sisa pokok awal pinjaman: {formatRp(info.sisa_pokok_awal)}</li>
+              <li>Saldo Awal 2050 saat ini: {formatRp(info.saldo_awal_2050)}</li>
+              <li>GL 2050 saat ini: {formatRp(info.gl_2050)}</li>
+            </ul>
+          ) : (
+            <p>
+              Angka Saldo Awal 2050 tidak termuat. Periksa lewat menu
+              Pengaturan → Saldo Awal sebelum menghapus.
+            </p>
+          )}
+          <p>
+            Saldo Awal 2050 <strong>tidak</strong> berubah; koreksi lewat{' '}
+            <strong>Wizard Koreksi Saldo Awal</strong> bila pinjaman ini tidak
+            pernah ada. Menghapus pinjaman tidak menghapus kewajiban di Neraca.
+          </p>
+        </div>
+        {perluKonfirmasiSaldoAwal && (
+          <label className="flex items-start gap-2 rounded-lg border border-stone-300 px-3 py-2 text-sm text-stone-700">
+            <input
+              type="checkbox"
+              className="mt-0.5 h-4 w-4 rounded border-stone-400"
+              checked={konfirmasiSaldoAwal}
+              disabled={busy}
+              onChange={(e) => onKonfirmasiSaldoAwal(e.target.checked)}
+            />
+            <span>
+              Saya memahami Saldo Awal 2050 <strong>tidak</strong> berubah
+              saat pinjaman ini dihapus dan akan mengoreksinya lewat Wizard
+              Koreksi Saldo Awal bila perlu.
+            </span>
+          </label>
+        )}
         <Field label="Alasan penghapusan">
           <TextArea
             autoFocus
@@ -70,7 +127,7 @@ export function ModalHapusBerjalan({
           </Button>
           <Button
             variant="danger"
-            disabled={busy || alasan.trim().length < 5}
+            disabled={busy || !bolehSimpan}
             onClick={onSimpan}
           >
             {busy ? 'Menghapus…' : 'Hapus pinjaman'}

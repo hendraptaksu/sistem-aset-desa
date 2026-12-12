@@ -12,6 +12,7 @@ import {
   api,
   isPerluAlasan,
   isPerluKonfirmasi,
+  type InfoHapusBerjalanApi,
   type ModePinjamanApi,
 } from '../../lib/api.js';
 import {
@@ -132,11 +133,22 @@ export function usePinjamanTab() {
   const [batalBusy, setBatalBusy] = useState(false);
   const batalBusyRef = useRef(false);
   // T-PJ01: hard delete khusus pinjaman BERJALAN yang belum tersentuh.
+  // T-PJ09: hard delete tidak mengurangi Saldo Awal 2050; angka 2050 dimuat
+  // baca-saja saat modal dibuka dan konfirmasi operator wajib bila relevan.
   const [targetHapusBerjalan, setTargetHapusBerjalan] = useState<Pinjaman | null>(null);
   const [alasanHapusBerjalan, setAlasanHapusBerjalan] = useState('');
+  const [infoHapusBerjalan, setInfoHapusBerjalan] =
+    useState<InfoHapusBerjalanApi | null>(null);
+  const [infoHapusBerjalanBusy, setInfoHapusBerjalanBusy] = useState(false);
+  const [konfirmasiSaldoAwalHapus, setKonfirmasiSaldoAwalHapus] = useState(false);
   const [hapusBerjalanErr, setHapusBerjalanErr] = useState<string | null>(null);
   const [hapusBerjalanBusy, setHapusBerjalanBusy] = useState(false);
   const hapusBerjalanBusyRef = useRef(false);
+  const hapusBerjalanInfoRef = useRef<string | null>(null);
+  const perluKonfirmasiSaldoAwalHapus =
+    (infoHapusBerjalan?.sisa_pokok_awal ?? targetHapusBerjalan?.sisa_pokok_awal ?? 0) >
+      0 &&
+    (infoHapusBerjalan?.saldo_awal_2050 ?? 0) > 0;
   // T-PJ08: koreksi rencana jadwal sisa setelah ada pembayaran.
   const [targetKoreksiJadwal, setTargetKoreksiJadwal] = useState<Pinjaman | null>(null);
   const [jadwalKoreksi, setJadwalKoreksi] = useState<BarisJadwal[]>([]);
@@ -1012,11 +1024,29 @@ export function usePinjamanTab() {
     }
   }
 
-  // T-PJ01 — hapus aman pinjaman BERJALAN yang belum tersentuh.
+  // T-PJ01/T-PJ09 — hapus aman pinjaman BERJALAN yang belum tersentuh.
   function bukaHapusBerjalan(p: Pinjaman): void {
     setTargetHapusBerjalan(p);
     setAlasanHapusBerjalan('');
     setHapusBerjalanErr(null);
+    setInfoHapusBerjalan(null);
+    setKonfirmasiSaldoAwalHapus(false);
+    hapusBerjalanInfoRef.current = p.id;
+    setInfoHapusBerjalanBusy(true);
+    void (async () => {
+      try {
+        const info = await api.pinjamanInfoHapus(p.id);
+        if (hapusBerjalanInfoRef.current === p.id) setInfoHapusBerjalan(info);
+      } catch (e) {
+        if (hapusBerjalanInfoRef.current === p.id)
+          setHapusBerjalanErr(
+            `Gagal memuat angka Saldo Awal 2050: ${pesanError(e)}`,
+          );
+      } finally {
+        if (hapusBerjalanInfoRef.current === p.id)
+          setInfoHapusBerjalanBusy(false);
+      }
+    })();
   }
 
   async function simpanHapusBerjalan(): Promise<void> {
@@ -1027,17 +1057,30 @@ export function usePinjamanTab() {
       setHapusBerjalanErr('Alasan penghapusan wajib diisi minimal 5 karakter.');
       return;
     }
+    if (perluKonfirmasiSaldoAwalHapus && !konfirmasiSaldoAwalHapus) {
+      setHapusBerjalanErr(
+        'Centang konfirmasi Saldo Awal 2050: saldo pembukaan tidak ikut berubah saat pinjaman dihapus.',
+      );
+      return;
+    }
     hapusBerjalanBusyRef.current = true;
     setHapusBerjalanBusy(true);
     const id = targetHapusBerjalan.id;
     const kreditur = targetHapusBerjalan.kreditur;
     try {
-      await api.pinjamanHapusBerjalan(id, alasan);
+      await api.pinjamanHapusBerjalan(id, alasan, {
+        konfirmasiSaldoAwal: konfirmasiSaldoAwalHapus,
+      });
+      hapusBerjalanInfoRef.current = null;
       setTargetHapusBerjalan(null);
       setAlasanHapusBerjalan('');
+      setInfoHapusBerjalan(null);
+      setKonfirmasiSaldoAwalHapus(false);
       setInfo(
-        `Pinjaman berjalan ${kreditur} dihapus.\nSnapshot pinjaman dan seluruh ` +
-          'jadwal tersimpan di audit PINJAMAN-HAPUS untuk penelusuran.',
+        `Pinjaman berjalan ${kreditur} dihapus. Saldo Awal 2050 dan GL ` +
+          'TIDAK berubah; bila pinjaman ini tidak pernah ada, koreksi lewat ' +
+          'Wizard Koreksi Saldo Awal. Snapshot dan konfirmasi tersimpan di ' +
+          'audit PINJAMAN-HAPUS untuk penelusuran.',
       );
       // Baris detail pinjaman yang sudah tidak ada tidak boleh tersisa di cache.
       setDetail((prev) => {
@@ -1280,7 +1323,11 @@ export function usePinjamanTab() {
 
   function tutupHapusBerjalan(): void {
     if (hapusBerjalanBusy) return;
+    hapusBerjalanInfoRef.current = null;
     setTargetHapusBerjalan(null);
+    setInfoHapusBerjalan(null);
+    setInfoHapusBerjalanBusy(false);
+    setKonfirmasiSaldoAwalHapus(false);
     setHapusBerjalanErr(null);
   }
 
@@ -1352,6 +1399,10 @@ export function usePinjamanTab() {
     batalBusy,
     targetHapusBerjalan,
     alasanHapusBerjalan,
+    infoHapusBerjalan,
+    infoHapusBerjalanBusy,
+    konfirmasiSaldoAwalHapus,
+    perluKonfirmasiSaldoAwalHapus,
     hapusBerjalanErr,
     hapusBerjalanBusy,
     targetKoreksiJadwal,
@@ -1409,6 +1460,7 @@ export function usePinjamanTab() {
     setMutasiBulan,
     setAlasanPembatalan,
     setAlasanHapusBerjalan,
+    setKonfirmasiSaldoAwalHapus,
     setTenorKoreksi,
     setMulaiKoreksi,
     setBungaKoreksi,

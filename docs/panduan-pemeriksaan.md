@@ -302,9 +302,11 @@ boleh dengan alasan.
 Sebelum mengunci periode, aplikasi menjalankan audit integritas. **Semua
 temuan integritas memblokir kunci periode, kecuali `SNAPSHOT_TUTUP_BERUBAH`**
 yang hanya peringatan kontrol (non-blok) agar kunci ulang yang dikonfirmasi
-tetap bisa mencatat versi snapshot baru, dan `PINJAMAN_OUTSTANDING_NOL_ANGSURAN_BELUM_LUNAS`
-yang juga kontrol non-blok (kondisi aneh tetapi tidak merusak GL). Daftar kode
-dan tindakannya ada di §14.
+tetap bisa mencatat versi snapshot baru, `PINJAMAN_OUTSTANDING_NOL_ANGSURAN_BELUM_LUNAS`
+yang juga kontrol non-blok (kondisi aneh tetapi tidak merusak GL), dan
+`PINJAMAN_HAPUS_SALDO_AWAL_BELUM_DIKOREKSI` (sisa 2050 setelah hapus pinjaman
+berjalan; bisa berasal dari utang non-LPD sehingga wajib diperiksa). Daftar
+kode dan tindakannya ada di §14.
 
 Kunci periode **tidak membuat jurnal penutup** dan tidak memindahkan saldo
 PENDAPATAN/BEBAN ke akun ekuitas. Jangan membuat jurnal penutup manual: sistem
@@ -358,6 +360,26 @@ Periksa bahwa:
 Baris yang sudah pernah menerima pembayaran (termasuk pembayaran yang
 dibatalkan) harus tetap ada dengan `id` yang sama di kedua snapshot. Bila tidak,
 itu bukan koreksi rencana yang sah dan perlu diperiksa lebih lanjut.
+
+**Cara membaca `PINJAMAN-HAPUS <id>`.** Aksi ini menandai hard delete pinjaman
+mode BERJALAN yang belum tersentuh pembayaran/jurnal. Snapshot di
+`data_lama_json` memuat `pinjaman`, seluruh `angsuran`, `pembayaran`,
+`konfirmasiSaldoAwal`, `saldoAwal2050SaatHapus`, `sisaPokokAwal`, dan
+`gl2050SaatHapus`; `data_baru_json` berisi `{ "dihapus": true }`. Periksa:
+
+- `sisaPokokAwal` sama dengan `pinjaman.sisa_pokok_awal` dan nilai
+  `saldoAwal2050SaatHapus`/`gl2050SaatHapus` konsisten dengan Neraca saat itu;
+- `konfirmasiSaldoAwal` bernilai `true` bila saldo pembukaan masih berisi —
+  tanpa konfirmasi, penghapusan seharusnya ditolak;
+- tidak ada jurnal baru bertanggal sama: hard delete **tidak** membuat jurnal
+  dan **tidak** mengurangi GL/Saldo Awal 2050.
+
+Setelah hapus, audit integritas memunculkan
+`PINJAMAN_HAPUS_SALDO_AWAL_BELUM_DIKOREKSI` selama 2050 masih melebihi
+outstanding pinjaman minimal sebesar nilai yang dihapus. Temuan ini non-blok,
+tetapi berarti 2050 perlu penjelasan: koreksi Saldo Awal bila pinjaman tidak
+pernah ada, atau catat pinjaman pengganti. Kelebihan 2050 juga dapat berasal
+dari utang non-LPD, jadi cocokkan dengan daftar utang sebelum menyimpulkan.
 
 Gunakan audit untuk menjawab: siapa/apa yang berubah, kapan, dan dengan alasan
 apa. Audit tidak boleh dihapus dari UI.
@@ -449,12 +471,14 @@ non-blok.
 | `SALDO_AWAL_MEMUAT_LABA_RUGI` | Jurnal pembukaan (atau pengganti) memuat akun PENDAPATAN/BEBAN. Saldo awal hanya boleh AKTIVA, KEWAJIBAN, dan EKUITAS. | Perbaiki lewat **Wizard Koreksi Saldo Awal**; akun P&L sebelum cut-over harus tercermin di ekuitas/modal awal, bukan di jurnal pembukaan. | Ya |
 | `SNAPSHOT_TUTUP_BERUBAH` | Snapshot kunci periode versi terbaru berbeda dari angka/hash jurnal live. Penyebab sah: koreksi setelah kunci periode. Bisa juga data rusak. Snapshot tidak diubah otomatis. | Periksa rincian perbedaan dan audit koreksi setelah kunci periode. Bila memang ada koreksi sah, lakukan **KUNCI ULANG** yang dikonfirmasi agar versi snapshot baru tercatat; jangan mengedit snapshot. | **Tidak** (kontrol) |
 | `PINJAMAN_OUTSTANDING_NOL_ANGSURAN_BELUM_LUNAS` | Outstanding pinjaman sudah 0 tetapi masih ada angsuran berstatus BELUM/SEBAGIAN. Hanya mungkin lewat pembayaran pelunasan tanpa `angsuran_id` (skema mengizinkan, tetapi tidak diekspos UI/IPC) atau cicilan yang tidak pernah dilengkapi; akses pustaka/SQL langsung. Rekonsiliasi GL 2050 vs jadwal tetap cocok, jadi kondisi ini tidak merusak GL tetapi tampak kontradiktif di layar. | Periksa daftar pembayaran pinjaman yang disebut temuan: bila pelunasan memang sah, catat penjelasannya; bila salah taut/cicilan menggantung, perbaiki lewat modul pinjaman (tautkan pembayaran ke angsuran atau buat jurnal balik lewat pintu resmi). Aplikasi tidak mengoreksi otomatis. | **Tidak** (kontrol) |
+| `PINJAMAN_HAPUS_SALDO_AWAL_BELUM_DIKOREKSI` | Ada audit `PINJAMAN-HAPUS` untuk pinjaman BERJALAN, dan kredit neto 2050 Buku Besar masih melebihi outstanding seluruh pinjaman minimal sebesar sisa pokok yang dihapus. Hard delete tidak mengurangi Saldo Awal/GL 2050, sehingga kewajiban bisa terlihat “hilang” dari daftar pinjaman tetapi masih ada di Neraca. Kelebihan 2050 juga bisa berasal dari utang non-LPD, jadi ini peringatan periksa, bukan vonis. | Buka audit `PINJAMAN-HAPUS` dan bandingkan `sisaPokokAwal`, `saldoAwal2050SaatHapus`, serta `gl2050SaatHapus`. Bila pinjaman memang tidak pernah ada, koreksi lewat **Wizard Koreksi Saldo Awal**; bila diganti, catat pinjaman pengganti. Jangan mengedit/menghapus jurnal atau audit. | **Tidak** (kontrol) |
 | `PANJAR_OPENING_TIDAK_LENGKAP` | Panjar `sumber = 'SALDO_AWAL'` tidak lengkap: `jurnal_open_id` kosong/tidak ditemukan, menunjuk jurnal yang bukan `OPENING`/`OPENING_REPLACEMENT`, total panjar OPEN melebihi debit neto `1040` jurnal pembukaan, penunjuk pembukaan aktif tidak sah, atau panjar OPEN menunjuk jurnal yang bukan pembukaan aktif saat ini (pembukaan lama sudah dibalik/digantikan koreksi saldo awal — bisa terjadi meski saldo GL `1040` masih cocok). | Periksa dokumen panjar dan jurnal pembukaan. Bila jurnal pembukaan sudah dikoreksi, perbarui penunjuk dokumen representasi agar menunjuk pembukaan aktif lewat **Wizard Koreksi Saldo Awal**; bila belum ada realisasi, pembatalan khusus panjar saldo awal menghapus dokumen tanpa jurnal balik. Close panjar dengan pointer basi juga ditolak sampai penunjuk diperbarui. Jangan membuat jurnal serah kedua untuk 1040 yang sudah ada. | Ya |
 
 Catatan:
 
 - Temuan kontrol (`SNAPSHOT_TUTUP_BERUBAH`,
-  `PINJAMAN_OUTSTANDING_NOL_ANGSURAN_BELUM_LUNAS`) **tidak memblokir**
+  `PINJAMAN_OUTSTANDING_NOL_ANGSURAN_BELUM_LUNAS`,
+  `PINJAMAN_HAPUS_SALDO_AWAL_BELUM_DIKOREKSI`) **tidak memblokir**
   **KUNCI ULANG** yang sudah dikonfirmasi, tetapi tetap harus ditampilkan dan
   diperiksa. Temuan lain memblokir kunci periode **dan** kunci ulang sampai
   data diperbaiki.

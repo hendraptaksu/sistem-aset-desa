@@ -222,6 +222,13 @@ export type FilterRekonsiliasiPinjamanApi = {
   pinjamanId?: string;
 };
 
+/** T-PJ09: angka baca-saja untuk modal konfirmasi hapus pinjaman berjalan. */
+export type InfoHapusBerjalanApi = {
+  sisa_pokok_awal: number;
+  saldo_awal_2050: number;
+  gl_2050: number;
+};
+
 /** Status Wizard Saldo Awal (P1-6). */
 export type StatusSaldoAwal = {
   boleh: boolean;
@@ -639,19 +646,31 @@ export const api = {
       pinjaman: Pinjaman;
       jurnal: Jurnal;
     }>('pinjaman:batal', { id, alasan }, opsi),
+  /** T-PJ09: baca angka Saldo Awal/GL 2050 sebelum mengonfirmasi hapus. */
+  pinjamanInfoHapus: (id: string) =>
+    call<InfoHapusBerjalanApi>('pinjaman:info-hapus', { id }),
   /**
-   * T-PJ01: hapus permanen pinjaman mode BERJALAN yang belum tersentuh
-   * (tanpa pembayaran/jurnal). Snapshot lengkap disimpan di audit.
+   * T-PJ01/T-PJ09: hapus permanen pinjaman mode BERJALAN yang belum tersentuh
+   * (tanpa pembayaran/jurnal). Snapshot lengkap + konfirmasi Saldo Awal
+   * disimpan di audit. Saldo Awal/GL 2050 tidak berubah.
    */
-  pinjamanHapusBerjalan: (id: string, alasan: string) =>
+  pinjamanHapusBerjalan: (
+    id: string,
+    alasan: string,
+    opsi: { konfirmasiSaldoAwal?: boolean } = {},
+  ) =>
     call<{
       pinjaman_id: string;
       snapshot: {
         pinjaman: Pinjaman;
         angsuran: PinjamanAngsuran[];
         pembayaran: PinjamanBayar[];
+        konfirmasiSaldoAwal: boolean;
+        saldoAwal2050SaatHapus: number;
+        sisaPokokAwal: number;
+        gl2050SaatHapus: number;
       };
-    }>('pinjaman:hapus', { id, alasan }),
+    }>('pinjaman:hapus', { id, alasan, ...opsi }),
   /**
    * T-PJ08: ganti rencana baris jadwal sisa yang belum pernah dibayar.
    * Hanya rencana yang berubah; jurnal dan outstanding tidak disentuh.

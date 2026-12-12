@@ -659,11 +659,16 @@ export function validasiBentukPembatalanPinjaman(
   return { ok: true, input: { id: id.nilai, alasan: alasan.nilai } };
 }
 
-export type BentukHapusPinjamanBerjalan = { id: string; alasan: string };
+export type BentukHapusPinjamanBerjalan = {
+  id: string;
+  alasan: string;
+  konfirmasiSaldoAwal?: boolean;
+};
 
 /**
- * T-PJ01: normalisasi input `pinjaman:hapus` (hard delete pinjaman berjalan).
- * Alasan wajib agar penghapusan tetap dapat diaudit.
+ * T-PJ01/T-PJ09: normalisasi input `pinjaman:hapus` (hard delete pinjaman
+ * berjalan). Alasan wajib agar penghapusan tetap dapat diaudit; konfirmasi
+ * Saldo Awal wajib dikirim eksplisit sebagai boolean bila operator mencentang.
  */
 export function validasiBentukHapusPinjamanBerjalan(
   nilai: unknown,
@@ -678,7 +683,42 @@ export function validasiBentukHapusPinjamanBerjalan(
   if (!alasan.ok) return alasan;
   if (alasan.nilai.length < 5)
     return { ok: false, error: 'Alasan penghapusan wajib diisi minimal 5 karakter.' };
-  return { ok: true, input: { id: id.nilai, alasan: alasan.nilai } };
+  if (
+    nilai.konfirmasiSaldoAwal !== undefined &&
+    typeof nilai.konfirmasiSaldoAwal !== 'boolean'
+  )
+    return {
+      ok: false,
+      error: 'Konfirmasi Saldo Awal harus bernilai true/false.',
+    };
+  return {
+    ok: true,
+    input: {
+      id: id.nilai,
+      alasan: alasan.nilai,
+      ...(nilai.konfirmasiSaldoAwal === true
+        ? { konfirmasiSaldoAwal: true }
+        : {}),
+    },
+  };
+}
+
+export type BentukInfoHapusPinjaman = { id: string };
+
+/**
+ * T-PJ09: normalisasi input `pinjaman:info-hapus` (baca-saja) untuk modal
+ * konfirmasi hapus berjalan. Hanya ID; tidak ada data yang ditulis.
+ */
+export function validasiBentukInfoHapusPinjaman(
+  nilai: unknown,
+): HasilBentuk<BentukInfoHapusPinjaman> {
+  if (!objek(nilai))
+    return { ok: false, error: 'Data pinjaman tidak lengkap.' };
+  const id = teksOpsional(nilai.id, 'ID pinjaman', 200);
+  if (!id.ok) return id;
+  if (!id.nilai)
+    return { ok: false, error: 'Pinjaman yang diperiksa wajib dipilih.' };
+  return { ok: true, input: { id: id.nilai } };
 }
 
 export type BentukKoreksiJadwalPinjaman = {

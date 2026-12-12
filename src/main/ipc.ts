@@ -68,8 +68,10 @@ import {
   simpanPinjamanLpd,
 } from '../db/pinjaman.js';
 import {
+  rekonsiliasiGl2050,
   rekonsiliasiPinjaman,
   rekonsiliasiSemuaPinjaman,
+  saldoAwal2050,
 } from '../db/pinjamanRekonsiliasi.js';
 import {
   auditIntegritas,
@@ -130,6 +132,7 @@ import {
   validasiBentukPinjamanBayar,
   validasiBentukPembatalanPinjaman,
   validasiBentukHapusPinjamanBerjalan,
+  validasiBentukInfoHapusPinjaman,
   validasiBentukKoreksiJadwalPinjaman,
   validasiBentukPinjamanMutasi,
   validasiBentukPinjamanRekonsiliasi,
@@ -1499,9 +1502,30 @@ export function registerIpc(deps: IpcDeps): void {
     }
   });
 
-  // T-PJ01: hapus aman pinjaman mode BERJALAN yang belum tersentuh. Guard
-  // lengkap (tanpa pembayaran/jurnal) tetap di DB layer; IPC hanya
-  // menormalkan bentuk input dan meneruskan alasan audit.
+  // T-PJ09: angka baca-saja untuk modal konfirmasi hapus. Saldo Awal/GL 2050
+  // tidak berubah saat hard delete, jadi operator harus melihat nilainya lebih
+  // dulu. Handler ini tidak menulis apa pun.
+  daftarkan('pinjaman:info-hapus', (_e, input: unknown) => {
+    try {
+      const k = perluBuka();
+      if (k) return fail(k);
+      const bentuk = validasiBentukInfoHapusPinjaman(input);
+      if (!bentuk.ok) return fail(bentuk.error);
+      const pinjaman = getPinjaman(deps.db(), bentuk.input.id);
+      if (!pinjaman) return fail('Pinjaman tidak ditemukan.');
+      return ok({
+        sisa_pokok_awal: pinjaman.sisa_pokok_awal,
+        saldo_awal_2050: saldoAwal2050(deps.db()),
+        gl_2050: rekonsiliasiGl2050(deps.db()).gl_2050,
+      });
+    } catch (e) {
+      return fail(pesanError(e, GAGAL_PINJAMAN));
+    }
+  });
+
+  // T-PJ01/T-PJ09: hapus aman pinjaman mode BERJALAN yang belum tersentuh.
+  // Guard lengkap (tanpa pembayaran/jurnal, konfirmasi Saldo Awal) tetap di
+  // DB layer; IPC hanya menormalkan bentuk input dan meneruskan alasan audit.
   daftarkan('pinjaman:hapus', (_e, input: unknown) => {
     try {
       const k = perluBuka();

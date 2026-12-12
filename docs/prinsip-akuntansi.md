@@ -271,6 +271,22 @@ Modul pinjaman LPD memisahkan **jadwal** dari **jurnal**:
   `sisa_pokok_awal`. Setiap koreksi menulis audit `PINJAMAN-JADWAL-KOREKSI`
   berisi alasan dan snapshot jadwal sebelum/sesudah dalam transaksi yang sama.
 
+- **Batas hard delete pinjaman BERJALAN (T-PJ01/T-PJ09).** Hapus permanen
+  hanya untuk pinjaman mode BERJALAN yang belum punya pembayaran (termasuk
+  yang dibatalkan) maupun jurnal. Aksi ini menghapus baris `pinjaman` +
+  `pinjaman_angsuran` dan **tidak** membuat jurnal, **tidak** mengurangi
+  Saldo Awal/GL 2050, serta **tidak** mengubah `pinjaman_bayar`. Karena
+  kewajiban di Neraca tetap ada, operator wajib mengonfirmasi konsekuensi
+  Saldo Awal 2050 bila `sisa_pokok_awal > 0` dan saldo pembukaan masih berisi.
+  Audit `PINJAMAN-HAPUS` menyimpan snapshot pinjaman/angsuran/pembayaran,
+  `konfirmasiSaldoAwal`, `saldoAwal2050SaatHapus`, `sisaPokokAwal`, dan
+  `gl2050SaatHapus`. Bila pinjaman tidak pernah ada, koreksi 2050 lewat
+  Wizard Koreksi Saldo Awal; bila diganti, catat pinjaman pengganti. Selama
+  kelebihan 2050 belum dijelaskan, audit integritas menampilkan
+  `PINJAMAN_HAPUS_SALDO_AWAL_BELUM_DIKOREKSI` sebagai kontrol non-blok —
+  kelebihan itu bisa juga berasal dari utang non-LPD, jadi peringatan periksa
+  bukan vonis.
+
 Rekonsiliasi 2050 vs jadwal bersifat baca-saja: membandingkan outstanding GL
 dari jurnal tertaut dengan sisa jadwal, tanpa koreksi otomatis dan tanpa
 menyimpan saldo. Batas, rumus, dan validasi input dijelaskan di `docs/skema.md`.
