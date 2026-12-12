@@ -135,10 +135,13 @@ function bacaPanjarOpenAktif(
  * - `PINJAMAN_OUTSTANDING_NOL_ANGSURAN_BELUM_LUNAS` (T-B09): kondisi aneh
  *   tetapi tidak merusak GL; outstanding 0 dengan angsuran belum LUNAS hanya
  *   mungkin lewat pembayaran pelunasan tanpa `angsuran_id` dari pustaka/SQL.
+ * - `SALDO_PIUTANG_NEGATIF` (T-PT06): saldo 1050 negatif berarti setoran
+ *   melebihi piutang yang dicatat; perlu dibenahi tetapi tidak merusak GL.
  */
 const TEMUAN_KONTROL_NON_BLOK: ReadonlySet<string> = new Set([
   'SNAPSHOT_TUTUP_BERUBAH',
   'PINJAMAN_OUTSTANDING_NOL_ANGSURAN_BELUM_LUNAS',
+  'SALDO_PIUTANG_NEGATIF',
 ]);
 
 /**

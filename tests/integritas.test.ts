@@ -20,7 +20,7 @@ import {
 import { catatPanjarSaldoAwal } from '../src/db/panjar.js';
 import { koreksiSaldoAwal, simpanSaldoAwal } from '../src/db/saldoAwal.js';
 import { buatJurnalSaldoAwal } from '../src/core/forms.js';
-import { tutupBuku } from '../src/db/tutup.js';
+import { tutupBuku, previewTutupBuku } from '../src/db/tutup.js';
 
 const WAKTU = '2026-10-29T00:00:00.000Z';
 const ROOT = fileURLToPath(new URL('../', import.meta.url));
@@ -2327,6 +2327,63 @@ describe('T-A07 — audit konsistensi laporan dan penunjuk pembukaan', () => {
       expect(temuan?.pesan).toMatch(/hanya boleh memuat AKTIVA/i);
       expect(kodeTemuan(db)).not.toContain('PEMBUKAAN_AKTIF_HILANG');
       expect(kodeTemuan(db)).not.toContain('CUTOVER_TIDAK_KONSISTEN');
+    });
+  });
+});
+
+describe('T-PT06 — audit saldo piutang (1050)', () => {
+  /** Setoran pelunasan tanpa piutang tercatat: D 1001 / K 1050. */
+  function setoranTanpaPiutang(db: Database.Database, id: string, tanggal: string): void {
+    buatJurnal(db, id, tanggal, `PT06-${id}`);
+    buatBaris(db, id, '1001', 250_000, 0);
+    buatBaris(db, id, '1050', 0, 250_000);
+  }
+
+  it('saldo 1050 negatif menghasilkan temuan SALDO_PIUTANG_NEGATIF', () => {
+    denganDb((db) => {
+      setoranTanpaPiutang(db, 'j-pt06-neg', '2025-03-05');
+
+      const temuan = auditIntegritas(db).temuan.find(
+        (t) => t.kode === 'SALDO_PIUTANG_NEGATIF',
+      );
+
+      expect(temuan).toMatchObject({
+        kode: 'SALDO_PIUTANG_NEGATIF',
+        detail: { akun: '1050', saldo: -250_000 },
+      });
+      // Pesan bisa ditindaklanjuti: menyebut saldo negatif dan cara memperbaiki.
+      expect(temuan?.pesan).toMatch(/negatif/i);
+      expect(temuan?.pesan).toMatch(/Catat Piutang/i);
+      expect(temuan?.pesan).toMatch(/tidak mengoreksi otomatis/i);
+    });
+  });
+
+  it('saldo 1050 positif tidak menghasilkan temuan', () => {
+    denganDb((db) => {
+      buatJurnal(db, 'j-pt06-pos', '2025-03-05', 'PT06-POS');
+      buatBaris(db, 'j-pt06-pos', '1050', 400_000, 0);
+      buatBaris(db, 'j-pt06-pos', '4050', 0, 400_000);
+
+      expect(kodeTemuan(db)).not.toContain('SALDO_PIUTANG_NEGATIF');
+    });
+  });
+
+  it('temuan non-blok: tutup buku tetap boleh saat saldo 1050 negatif', () => {
+    denganDb((db) => {
+      setoranTanpaPiutang(db, 'j-pt06-tutup', '2025-04-01');
+
+      const preview = previewTutupBuku(db, 2025, '2026-12-12');
+      expect(preview.temuanIntegritas.map((t) => t.kode)).toEqual([
+        'SALDO_PIUTANG_NEGATIF',
+      ]);
+      expect(preview.boleh).toBe(true);
+      expect(preview.errors).toEqual([]);
+
+      const hasil = tutupBuku(db, 2025, { sekarang: '2026-12-12' });
+      expect(hasil.tersimpan, hasil.errors.join(' ')).toBe(true);
+      expect(hasil.temuanIntegritas.map((t) => t.kode)).toEqual([
+        'SALDO_PIUTANG_NEGATIF',
+      ]);
     });
   });
 });

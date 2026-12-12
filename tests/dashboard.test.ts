@@ -18,6 +18,7 @@ import {
   labaRugi,
   neraca,
   neracaSaldo,
+  saldoAkun,
   totalKas,
   type BarisJurnalSumber,
 } from '../src/core/reports.js';
@@ -310,5 +311,59 @@ describe('P1-14 — dashboard akuntan dari jurnal', () => {
     expect(hasil.backupTerakhir).toBe(path);
     expect(dasar.backupTerakhir).toBeUndefined();
     expect(hasil.labaRugiBerjalan.laba).toBe(dasar.labaRugiBerjalan.laba);
+  });
+});
+
+describe('T-PT06 — piutang (1050) di dashboard', () => {
+  // Catat piutang 400rb (D 1050 / K pendapatan), setoran 150rb (D kas / K 1050),
+  // lalu catat piutang 900rb setelah cut-off (tidak boleh ikut dihitung).
+  const BARIS_PIUTANG: BarisJurnalSumber[] = [
+    ...jurnal('j-pt06-01', '2026-01-05', 'JU-PT06-01', 'Catat piutang', 'PIUTANG', [
+      ['1050', RP(400_000), 0],
+      ['4050', 0, RP(400_000)],
+    ]),
+    ...jurnal('j-pt06-02', '2026-02-10', 'JU-PT06-02', 'Setoran piutang', 'TERIMA', [
+      ['1001', RP(150_000), 0],
+      ['1050', 0, RP(150_000)],
+    ]),
+    ...jurnal('j-pt06-03', '2026-07-05', 'JU-PT06-03', 'Catat piutang setelah cutoff', 'PIUTANG', [
+      ['1050', RP(900_000), 0],
+      ['4050', 0, RP(900_000)],
+    ]),
+  ];
+
+  it('menghitung piutang dari jurnal sampai cutoff saja', () => {
+    const d = buildDashboardJurnal(BARIS_PIUTANG, [], CUTOFF, {
+      sekarang: CUTOFF,
+    });
+
+    expect(d.piutang).toBe(RP(250_000));
+    expect(d.piutang).toBe(saldoAkun(BARIS_PIUTANG, '1050', CUTOFF));
+    // 1050 bukan dompet kas, jadi tidak masuk Saldo Kas & Bank.
+    expect(d.kasBank.total).toBe(RP(150_000));
+  });
+
+  it('piutang negatif tetap dihitung apa adanya (bukan diklem ke nol)', () => {
+    const setoranTanpaPiutang = jurnal(
+      'j-pt06-neg',
+      '2026-02-10',
+      'JU-PT06-NEG',
+      'Setoran tanpa piutang',
+      'TERIMA',
+      [
+        ['1001', RP(150_000), 0],
+        ['1050', 0, RP(150_000)],
+      ],
+    );
+    const d = buildDashboardJurnal(setoranTanpaPiutang, [], CUTOFF, {
+      sekarang: CUTOFF,
+    });
+
+    expect(d.piutang).toBe(RP(-150_000));
+  });
+
+  it('builder selalu mengisi piutang, termasuk saat DB kosong', () => {
+    const d = buildDashboardJurnal([], [], CUTOFF, { sekarang: CUTOFF });
+    expect(d.piutang).toBe(0);
   });
 });
