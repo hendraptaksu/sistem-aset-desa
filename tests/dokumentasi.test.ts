@@ -33,6 +33,7 @@ const DOKUMEN_KANONIK = [
   'panduan-pengguna.md',
   'panduan-pemeriksaan.md',
   'panduan-portable.md',
+  'demo-web.md',
   'hardening-electron.md',
   'debugging.md',
   'template-cetak.md',
