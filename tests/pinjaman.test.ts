@@ -83,7 +83,7 @@ function jurnalPencairan(
       keterangan: 'Pencairan pinjaman LPD',
       jenis: 'HUTANG',
     },
-    baris: [D('1001', nominal), K('2050', nominal)],
+    baris: [D('1014', nominal), K('2050', nominal)],
   });
   expect(hasil.tersimpan, hasil.errors.join(' ')).toBe(true);
 }

@@ -50,6 +50,10 @@
 // memakai 5050 BIAYA LAIN-LAIN sebagai akun bunga bertabrakan dengan akun denda,
 // sehingga denda dapat terhitung sebagai bunga. Data tidak diubah otomatis;
 // operator mengganti akun lewat koreksi header. Temuan ini non-blok.
+// T-PJ16 menambahkan temuan `PINJAMAN_JADWAL_TIDAK_SESUAI`: total pokok jadwal
+// tidak sama dengan sisa pokok awal, tenor tidak sama dengan jumlah baris, atau
+// pinjaman aktif tidak punya baris jadwal. Jadwal adalah rencana, bukan GL,
+// sehingga temuannya non-blok; perbaikan lewat Koreksi jadwal.
 // T-A07 memeriksa konsistensi LAPORAN dan penunjuk pembukaan, bukan hanya
 // per-jurnal:
 // - Neraca dan Neraca Saldo (mode kumulatif & tahun) dihitung dengan mesin
@@ -137,6 +141,7 @@ export type KodeTemuan =
   | 'PINJAMAN_HAPUS_SALDO_AWAL_BELUM_DIKOREKSI'
   | 'PINJAMAN_PERIODE_TERTUTUP_OVERRIDE'
   | 'PINJAMAN_AKUN_BUNGA_DENDA'
+  | 'PINJAMAN_JADWAL_TIDAK_SESUAI'
   | 'SNAPSHOT_TUTUP_BERUBAH'
   | 'NERACA_TIDAK_SEIMBANG'
   | 'NERACA_SALDO_SELISIH'
@@ -401,6 +406,17 @@ type SaldoAwalMemuatLabaRugi = {
   jurnal_id: string;
   tanggal: string;
   akun: { akun_kode: string; tipe: string; debit: number; kredit: number }[];
+};
+
+type PinjamanJadwalTidakSesuai = {
+  pinjaman_id: string;
+  kreditur: string;
+  sisa_pokok_awal: number;
+  total_pokok_jadwal: number;
+  tenor_bulan: number | null;
+  jumlah_baris: number;
+  dibatalkan: boolean;
+  alasan: string[];
 };
 
 const DAFTAR_TIPE = Object.keys(POSISI_NORMAL) as CoaTipe[];
@@ -2237,6 +2253,97 @@ export function auditIntegritas(db: Database.Database): HasilAuditIntegritas {
             jurnal_pencairan_id: p.jurnal_pencairan_id,
             saran_akun_bunga: AKUN_BUNGA_PINJAMAN,
           },
+        });
+      }
+    }
+
+    // T-PJ16: audit konsistensi jadwal pinjaman. Jadwal adalah rencana,
+    // bukan GL; temuan ini non-blok (lihat TEMUAN_KONTROL_NON_BLOK di
+    // db/tutup.ts) tetapi harus ditampilkan agar pemeriksa melihat rencana
+    // yang tidak lagi sama dengan sisa pokok awal. Perbaikan resmi lewat
+    // Koreksi jadwal, bukan SQL.
+    const pinjamanJadwalSiap =
+      tabelAda(db, 'pinjaman_angsuran') &&
+      tabelAda(db, 'jurnal') &&
+      punyaSemuaKolom(kolomTabel(db, 'pinjaman'), [
+        'sisa_pokok_awal',
+        'tenor_bulan',
+        'tanggal_mulai',
+        'jurnal_pencairan_id',
+      ]) &&
+      punyaSemuaKolom(kolomTabel(db, 'pinjaman_angsuran'), [
+        'pinjaman_id',
+        'ke',
+        'pokok',
+      ]);
+    if (pinjamanJadwalSiap) {
+      const jadwalPinjaman = db
+        .prepare(
+          `SELECT p.id AS pinjaman_id, p.kreditur, p.sisa_pokok_awal,
+                  p.tenor_bulan, COUNT(a.id) AS jumlah_baris,
+                  COALESCE(SUM(a.pokok), 0) AS total_pokok_jadwal,
+                  CASE
+                    WHEN p.jurnal_pencairan_id IS NULL THEN 0
+                    WHEN EXISTS (
+                      SELECT 1 FROM jurnal j
+                       WHERE j.reversal_of = p.jurnal_pencairan_id
+                    ) THEN 1
+                    ELSE 0
+                  END AS dibatalkan
+             FROM pinjaman p
+             LEFT JOIN pinjaman_angsuran a ON a.pinjaman_id = p.id
+            GROUP BY p.id
+            ORDER BY p.tanggal_mulai, p.id`,
+        )
+        .all() as {
+        pinjaman_id: string;
+        kreditur: string;
+        sisa_pokok_awal: number;
+        tenor_bulan: number | null;
+        jumlah_baris: number;
+        total_pokok_jadwal: number;
+        dibatalkan: number;
+      }[];
+      for (const p of jadwalPinjaman) {
+        const sisa = Number(p.sisa_pokok_awal);
+        const total = Number(p.total_pokok_jadwal);
+        const jumlahBaris = Number(p.jumlah_baris);
+        const tenor =
+          p.tenor_bulan === null || p.tenor_bulan === undefined
+            ? null
+            : Number(p.tenor_bulan);
+        const dibatalkan = Number(p.dibatalkan) === 1;
+        const alasan: string[] = [];
+        if (total !== sisa)
+          alasan.push(
+            `total pokok jadwal ${formatRp(total)} tidak sama dengan sisa ` +
+              `pokok awal ${formatRp(sisa)}`,
+          );
+        if (tenor !== null && tenor !== jumlahBaris)
+          alasan.push(
+            `tenor ${tenor} bulan tidak sama dengan jumlah baris jadwal ` +
+              `${jumlahBaris}`,
+          );
+        if (!dibatalkan && jumlahBaris === 0)
+          alasan.push('pinjaman aktif belum punya baris jadwal');
+        if (alasan.length === 0) continue;
+        const detail: PinjamanJadwalTidakSesuai = {
+          pinjaman_id: p.pinjaman_id,
+          kreditur: p.kreditur,
+          sisa_pokok_awal: sisa,
+          total_pokok_jadwal: total,
+          tenor_bulan: tenor,
+          jumlah_baris: jumlahBaris,
+          dibatalkan,
+          alasan,
+        };
+        temuan.push({
+          kode: 'PINJAMAN_JADWAL_TIDAK_SESUAI',
+          pesan:
+            `Jadwal pinjaman ${p.pinjaman_id} (${p.kreditur}) tidak sesuai: ` +
+            `${alasan.join('; ')}. Perbaiki lewat Koreksi jadwal; audit tidak ` +
+            'mengubah jadwal atau jurnal secara otomatis.',
+          detail,
         });
       }
     }

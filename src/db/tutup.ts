@@ -143,6 +143,9 @@ function bacaPanjarOpenAktif(
  * - `PINJAMAN_AKUN_BUNGA_DENDA` (T-PJ14): data lama memakai 5050 sebagai akun
  *   bunga sehingga klasifikasi bunga/denda berisiko; perbaikan lewat koreksi
  *   header, bukan alasan menahan tutup buku.
+ * - `PINJAMAN_JADWAL_TIDAK_SESUAI` (T-PJ16): jadwal rencana tidak selaras
+ *   dengan sisa pokok awal/tenor atau kosong pada pinjaman aktif. Jadwal bukan
+ *   GL; perbaikan lewat Koreksi jadwal, bukan alasan menahan tutup buku.
  */
 const TEMUAN_KONTROL_NON_BLOK: ReadonlySet<string> = new Set([
   'SNAPSHOT_TUTUP_BERUBAH',
@@ -150,6 +153,7 @@ const TEMUAN_KONTROL_NON_BLOK: ReadonlySet<string> = new Set([
   'PINJAMAN_HAPUS_SALDO_AWAL_BELUM_DIKOREKSI',
   'PINJAMAN_PERIODE_TERTUTUP_OVERRIDE',
   'PINJAMAN_AKUN_BUNGA_DENDA',
+  'PINJAMAN_JADWAL_TIDAK_SESUAI',
   'SALDO_PIUTANG_NEGATIF',
 ]);
 

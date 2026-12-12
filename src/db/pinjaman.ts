@@ -139,6 +139,24 @@ export type HasilPinjaman = {
   pinjaman?: Pinjaman;
 };
 
+/**
+ * T-PJ16: opsi `buatPinjaman` untuk pemanggil pustaka/test. Tidak mengubah
+ * bentuk input lama; `sekarang` hanya dipakai test agar guard tanggal BERJALAN
+ * deterministik.
+ */
+export type OpsiBuatPinjaman = {
+  /** Tanggal acuan YYYY-MM-DD; default `tanggalLokal()`. */
+  sekarang?: string;
+};
+
+/** Pesan bersama guard tanggal mulai di masa depan (T-PJ16). */
+function pesanTanggalMulaiMasaDepan(tanggal: string, sekarang: string): string {
+  return (
+    `Tanggal mulai pinjaman ${tanggal} tidak boleh di masa depan ` +
+    `(hari ini ${sekarang}).`
+  );
+}
+
 /** Mode wizard pinjaman LPD (DB-16c). */
 export type ModePinjamanLpd = 'PENCAIRAN' | 'BERJALAN';
 
@@ -499,6 +517,20 @@ function validasiJurnalPembayaran(
       error: `Jurnal pembayaran ${jurnalId} tidak ditemukan.`,
       rincian: { pokok: 0, bunga: 0, denda: 0, kas_keluar: 0 },
     };
+  // T-PJ16: hanya jurnal pembayaran yang boleh ditautkan. SALDO_AWAL/PANJAR/
+  // TRANSFER/PIUTANG/TERIMA/REVERSAL bukan realisasi pembayaran pinjaman;
+  // HUTANG adalah builder resmi, sedangkan BAYAR/UMUM adalah jurnal manual
+  // legacy/test yang sudah didukung. Guard hanya untuk tautan baru.
+  const jenis = String(detail.jurnal.jenis);
+  if (!JENIS_JURNAL_TAUTAN_PEMBAYARAN.has(jenis))
+    return {
+      error:
+        `Jurnal pembayaran ${jurnalId} berjenis ${jenis}; hanya jurnal ` +
+        'HUTANG, BAYAR, atau UMUM yang boleh ditautkan sebagai pembayaran ' +
+        'pinjaman. Jurnal SALDO_AWAL/PANJAR/TRANSFER/PIUTANG/TERIMA/REVERSAL ' +
+        'tidak boleh ditautkan.',
+      rincian: { pokok: 0, bunga: 0, denda: 0, kas_keluar: 0 },
+    };
   if (!jurnalSeimbang(detail))
     return {
       error: `Jurnal pembayaran ${jurnalId} tidak seimbang (total debit harus sama dengan kredit).`,
@@ -538,7 +570,153 @@ function validasiJurnalPembayaran(
       error: `Jurnal pembayaran ${jurnalId} tidak memuat kredit kas/bank.`,
       rincian,
     };
+  // T-PJ16: pembayaran pinjaman tidak boleh mengkredit akun bunga pinjaman
+  // atau akun BEBAN (denda). Pemeriksaan neto menangkap kredit murni;
+  // pemindaian baris menangkap kredit beban yang tertutup debit beban lain.
+  if (rincian.bunga < 0)
+    return {
+      error:
+        `Jurnal pembayaran ${jurnalId} menghasilkan bunga ` +
+        `${formatRp(rincian.bunga)} (negatif); pembayaran pinjaman tidak ` +
+        'boleh mengkredit akun bunga pinjaman.',
+      rincian,
+    };
+  if (rincian.denda < 0)
+    return {
+      error:
+        `Jurnal pembayaran ${jurnalId} menghasilkan denda ` +
+        `${formatRp(rincian.denda)} (negatif); pembayaran pinjaman tidak ` +
+        'boleh mengkredit akun BEBAN.',
+      rincian,
+    };
+  const akunBeban = new Map(listAkun(db).map((a) => [a.kode, a]));
+  const kreditBeban = detail.baris.filter((b) => {
+    if (angka(b.kredit) <= 0) return false;
+    const kode = String(b.akun_kode);
+    return kode === akunBunga || akunBeban.get(kode)?.tipe === 'BEBAN';
+  });
+  if (kreditBeban.length > 0) {
+    const rincianKredit = kreditBeban
+      .map((b) => `${String(b.akun_kode)} ${formatRp(angka(b.kredit))}`)
+      .join(', ');
+    return {
+      error:
+        `Jurnal pembayaran ${jurnalId} mengkredit akun bunga/BEBAN ` +
+        `(${rincianKredit}); pembayaran pinjaman tidak boleh mengkredit ` +
+        'beban. Perbaiki jurnalnya agar bunga/denda berada di sisi debit.',
+      rincian,
+    };
+  }
   return { error: null, rincian };
+}
+
+/**
+ * T-PJ16: jenis jurnal yang boleh ditautkan sebagai pembayaran pinjaman.
+ * `HUTANG` dipakai builder pembayaran; `BAYAR` dan `UMUM` dipertahankan untuk
+ * jurnal manual legacy/test yang sudah didukung sebelumnya. Jenis lain
+ * (SALDO_AWAL/PANJAR/TRANSFER/PIUTANG/TERIMA/REVERSAL) bukan pembayaran.
+ */
+const JENIS_JURNAL_TAUTAN_PEMBAYARAN: ReadonlySet<string> = new Set([
+  'HUTANG',
+  'BAYAR',
+  'UMUM',
+]);
+
+/**
+ * T-PJ16: validasi jurnal pencairan saat `buatPinjaman` dipanggil langsung
+ * (jalur pustaka). Jurnal yang sah hanya **D akun kas pinjaman / K 2050**
+ * sebesar `pokok_awal`, bertanggal `tanggal_mulai`. Jurnal lama tidak diubah;
+ * guard ini hanya menolak tautan baru.
+ */
+function validasiJurnalPencairan(
+  db: Database.Database,
+  detail: { jurnal: Jurnal; baris: JurnalBaris[] },
+  akunKasKode: string,
+  pokokAwal: number,
+  tanggalMulai: string,
+): string[] {
+  const errors: string[] = [];
+  const id = detail.jurnal.id;
+  const akun = new Map(listAkun(db).map((a) => [a.kode, a]));
+  let debitKasUtama = 0;
+  let kreditKasUtama = 0;
+  let debitKasLain = 0;
+  let kreditKasLain = 0;
+  let debitHutang = 0;
+  let kreditHutang = 0;
+  let debitLain = 0;
+  let kreditLain = 0;
+  const akunLain = new Set<string>();
+  const akunKasLain = new Set<string>();
+
+  for (const b of detail.baris) {
+    const kode = String(b.akun_kode);
+    const debit = angka(b.debit);
+    const kredit = angka(b.kredit);
+    if (kode === akunKasKode) {
+      debitKasUtama += debit;
+      kreditKasUtama += kredit;
+    } else if (akun.get(kode)?.is_kas) {
+      debitKasLain += debit;
+      kreditKasLain += kredit;
+      akunKasLain.add(kode);
+    } else if (kode === AKUN_HUTANG) {
+      debitHutang += debit;
+      kreditHutang += kredit;
+    } else {
+      debitLain += debit;
+      kreditLain += kredit;
+      akunLain.add(kode);
+    }
+  }
+
+  if (isInt(pokokAwal) && pokokAwal > 0) {
+    const netoKas =
+      debitKasUtama + debitKasLain - kreditKasUtama - kreditKasLain;
+    if (netoKas !== pokokAwal)
+      errors.push(
+        `Jurnal pencairan ${id}: debit neto akun kas ${formatRp(netoKas)} ` +
+          `harus sama dengan pokok awal ${formatRp(pokokAwal)}.`,
+      );
+    const netoHutang = kreditHutang - debitHutang;
+    if (netoHutang !== pokokAwal)
+      errors.push(
+        `Jurnal pencairan ${id}: kredit neto ${AKUN_HUTANG} ` +
+          `${formatRp(netoHutang)} harus sama dengan pokok awal ` +
+          `${formatRp(pokokAwal)}.`,
+      );
+  }
+  if (debitKasLain > 0 || kreditKasLain > 0)
+    errors.push(
+      `Jurnal pencairan ${id} memakai akun kas lain ` +
+        `(${[...akunKasLain].sort().join(', ')}) di luar akun kas pinjaman ` +
+        `${akunKasKode} (debit ${formatRp(debitKasLain)}, kredit ` +
+        `${formatRp(kreditKasLain)}); baris kas hanya boleh pada akun itu.`,
+    );
+  if (kreditKasUtama > 0)
+    errors.push(
+      `Jurnal pencairan ${id} tidak boleh mengkredit akun kas ` +
+        `${akunKasKode} ${formatRp(kreditKasUtama)}; pencairan hanya ` +
+        'mendebit kas.',
+    );
+  if (debitHutang > 0)
+    errors.push(
+      `Jurnal pencairan ${id} tidak boleh mendebit ${AKUN_HUTANG} ` +
+        `${formatRp(debitHutang)}; akun itu hanya dikredit sebesar pokok awal.`,
+    );
+  if (debitLain > 0 || kreditLain > 0)
+    errors.push(
+      `Jurnal pencairan ${id} memuat akun lain (${[...akunLain].sort().join(', ') || '-'}) ` +
+        `di luar kas ${akunKasKode} dan ${AKUN_HUTANG}: debit ` +
+        `${formatRp(debitLain)}, kredit ${formatRp(kreditLain)}. Jurnal ` +
+        `pencairan hanya boleh D kas / K ${AKUN_HUTANG}.`,
+    );
+  if (detail.jurnal.tanggal !== tanggalMulai)
+    errors.push(
+      `Tanggal jurnal pencairan ${id} (${detail.jurnal.tanggal}) harus sama ` +
+        `dengan tanggal mulai pinjaman (${tanggalMulai}).`,
+    );
+  return errors;
 }
 
 /** Satu akun BEBAN lain (bukan akun bunga pinjaman) beserta debit neto-nya. */
@@ -655,6 +833,7 @@ function lengkapiPinjaman(db: Database.Database, row: Row): Pinjaman {
 export function buatPinjaman(
   db: Database.Database,
   input: BuatPinjamanInput,
+  opsi: OpsiBuatPinjaman = {},
 ): HasilPinjaman {
   const data = (input ?? {}) as BuatPinjamanInput;
   const errors: string[] = [];
@@ -709,6 +888,11 @@ export function buatPinjaman(
   const tanggalMulaiValid = tanggalKalenderValid(tanggalMulai);
   if (!tanggalMulaiValid)
     errors.push('Tanggal mulai pinjaman tidak valid (YYYY-MM-DD).');
+  // T-PJ16: pinjaman baru/berjalan tidak boleh dimulai di masa depan. Tanggal
+  // acuan dapat diinjeksi test lewat `opsi.sekarang` tanpa mengubah pemanggil.
+  const sekarang = teks(opsi.sekarang) || tanggalLokal();
+  if (tanggalMulaiValid && tanggalMulai > sekarang)
+    errors.push(pesanTanggalMulaiMasaDepan(tanggalMulai, sekarang));
 
   const tenorMentah = data.tenor_bulan ?? data.tenorBulan;
   let tenorBulan: number | null = null;
@@ -736,6 +920,19 @@ export function buatPinjaman(
     )
       errors.push(
         `Jurnal pencairan ${jurnalPencairanId} sudah ditautkan ke pinjaman lain.`,
+      );
+    else
+      // T-PJ16: API pustaka tidak boleh menautkan jurnal selain D kas / K 2050
+      // sebesar pokok awal dan bertanggal tanggal_mulai. Lebih dari satu
+      // masalah dilaporkan sekaligus agar operator dapat memperbaiki jurnal.
+      errors.push(
+        ...validasiJurnalPencairan(
+          db,
+          detail,
+          akunKasKode,
+          Number(pokokAwal),
+          tanggalMulai,
+        ),
       );
   }
 
@@ -940,6 +1137,12 @@ export function simpanPinjamanLpd(
 
   const kreditur = teks(data.kreditur);
   const tanggal = teks(data.tanggal ?? data.tanggal_mulai ?? data.tanggalMulai);
+  // T-PJ16: tolak tanggal mulai masa depan sebelum mode PENCAIRAN memposting
+  // jurnal. Mode BERJALAN tidak membuat jurnal sehingga guard ini satu-satunya
+  // pintu; tanggal acuan test dapat diinjeksi lewat `opsi.sekarang`.
+  const sekarang = teks(opsi.sekarang) || tanggalLokal();
+  if (tanggalKalenderValid(tanggal) && tanggal > sekarang)
+    return { ...gagal(pesanTanggalMulaiMasaDepan(tanggal, sekarang)), mode };
   const akunBunga = teks(data.akun_bunga ?? data.akunBunga) || AKUN_BUNGA_PINJAMAN_DEFAULT;
   // T-PJ14: tolak lebih awal agar mode PENCAIRAN tidak sempat memposting
   // jurnal pencairan sebelum `buatPinjaman` menolak akun bunga denda.
@@ -1036,20 +1239,24 @@ export function simpanPinjamanLpd(
       const totalBerjalan =
         mode === 'BERJALAN' ? totalSisaPokokBerjalan(db) + nominal : 0;
 
-      const hasil = buatPinjaman(db, {
-        ...(teks(data.id) ? { id: teks(data.id) } : {}),
-        kreditur,
-        akun_kas: akunKas,
-        akun_bunga: akunBunga,
-        pokok_awal: nominal,
-        sisa_pokok_awal: nominal,
-        tanggal_mulai: tanggal,
-        tenor_bulan:
-          data.tenor ?? data.tenor_bulan ?? data.tenorBulan ?? null,
-        jurnal_pencairan_id: jurnalId,
-        catatan: teks(data.catatan),
-        angsuran: jadwal ?? [],
-      });
+      const hasil = buatPinjaman(
+        db,
+        {
+          ...(teks(data.id) ? { id: teks(data.id) } : {}),
+          kreditur,
+          akun_kas: akunKas,
+          akun_bunga: akunBunga,
+          pokok_awal: nominal,
+          sisa_pokok_awal: nominal,
+          tanggal_mulai: tanggal,
+          tenor_bulan:
+            data.tenor ?? data.tenor_bulan ?? data.tenorBulan ?? null,
+          jurnal_pencairan_id: jurnalId,
+          catatan: teks(data.catatan),
+          angsuran: jadwal ?? [],
+        },
+        { sekarang },
+      );
       // Jangan `return` gagal di sini: transaksi luar harus di-rollback agar
       // jurnal pencairan yang sudah diposting tidak tertinggal.
       if (!hasil.tersimpan || !hasil.pinjaman)

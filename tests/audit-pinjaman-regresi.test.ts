@@ -14,6 +14,7 @@ import {
   PESAN_REVERSAL_SALDO_AWAL,
 } from '../src/db/reversal.js';
 import { auditIntegritas } from '../src/db/integritas.js';
+import { previewTutupBuku } from '../src/db/tutup.js';
 import { laporanNeraca, laporanArusKas } from '../src/db/laporan.js';
 import { rekonsiliasiPinjaman } from '../src/db/pinjamanRekonsiliasi.js';
 
@@ -260,5 +261,79 @@ describe('regresi audit — pinjaman dan jurnal tetap konsisten', () => {
     expect(arus.totalMasuk).toBe(0);
     expect(arus.totalKeluar).toBe(0);
     expect(arus.saldoAkhir).toBe(RP(20_000_000));
+  });
+});
+
+describe('T-PJ16 — audit konsistensi jadwal pinjaman', () => {
+  const KODE = 'PINJAMAN_JADWAL_TIDAK_SESUAI';
+
+  function temuanJadwal(db: Database.Database) {
+    return auditIntegritas(db).temuan.filter((t) => t.kode === KODE);
+  }
+
+  it('data normal tidak memunculkan temuan jadwal', () => {
+    const { db } = fixture();
+    expect(temuanJadwal(db)).toEqual([]);
+  });
+
+  it('total pokok jadwal berbeda dari sisa pokok awal menjadi temuan non-blok', () => {
+    const { db } = fixture();
+    db.prepare(
+      "UPDATE pinjaman_angsuran SET pokok = pokok - 100 WHERE pinjaman_id = 'loan'",
+    ).run();
+
+    const temuan = temuanJadwal(db);
+    expect(temuan).toHaveLength(1);
+    expect(temuan[0]).toMatchObject({
+      kode: KODE,
+      detail: {
+        pinjaman_id: 'loan',
+        sisa_pokok_awal: RP(10_000_000),
+        total_pokok_jadwal: RP(10_000_000) - 100,
+        tenor_bulan: 1,
+        jumlah_baris: 1,
+        dibatalkan: false,
+      },
+    });
+    expect(temuan[0]!.pesan).toMatch(/total pokok jadwal/i);
+    expect(temuan[0]!.pesan).toContain('Rp 10.000.000');
+    expect(temuan[0]!.pesan).toMatch(/Koreksi jadwal/i);
+
+    const preview = previewTutupBuku(db, 2025, '2026-12-31');
+    expect(preview.boleh).toBe(true);
+    expect(preview.temuanIntegritas.map((t) => t.kode)).toContain(KODE);
+  });
+
+  it('tenor berbeda dari jumlah baris jadwal menjadi temuan', () => {
+    const { db } = fixture();
+    db.prepare("UPDATE pinjaman SET tenor_bulan = 2 WHERE id = 'loan'").run();
+
+    const temuan = temuanJadwal(db);
+    expect(temuan).toHaveLength(1);
+    expect(temuan[0]!.pesan).toMatch(/tenor 2 bulan/i);
+    expect(temuan[0]!.pesan).toMatch(/jumlah baris jadwal 1/i);
+    expect(temuan[0]!.detail).toMatchObject({
+      tenor_bulan: 2,
+      jumlah_baris: 1,
+    });
+  });
+
+  it('pinjaman aktif tanpa baris jadwal menjadi temuan dan tidak memblokir tutup buku', () => {
+    const { db } = fixture();
+    db.prepare("DELETE FROM pinjaman_angsuran WHERE pinjaman_id = 'loan'").run();
+
+    const temuan = temuanJadwal(db);
+    expect(temuan).toHaveLength(1);
+    expect(temuan[0]!.pesan).toMatch(/belum punya baris jadwal/i);
+    expect(temuan[0]!.detail).toMatchObject({
+      pinjaman_id: 'loan',
+      jumlah_baris: 0,
+      dibatalkan: false,
+    });
+
+    const preview = previewTutupBuku(db, 2025, '2026-12-31');
+    expect(preview.boleh).toBe(true);
+    expect(preview.errors).toEqual([]);
+    expect(preview.temuanIntegritas.map((t) => t.kode)).toContain(KODE);
   });
 });

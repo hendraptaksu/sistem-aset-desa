@@ -686,10 +686,15 @@ Tidak ada kolom `sisa_pokok`, `saldo_berjalan`, atau nominal pembayaran di
 | Pinjaman sudah berjalan | tidak ada jurnal pencairan; sisa pokok di Saldo Awal 2050 |
 
 Pembayaran wajib memakai jurnal yang sudah ada, seimbang, memuat debit 2050,
-dan kredit kas/bank. Satu jurnal hanya boleh ditautkan sekali; satu angsuran
-boleh memiliki beberapa pembayaran. Cicilan ≤ sisa tidak membutuhkan konfirmasi
-selisih. Pokok melebihi sisa ditolak; bunga di atas sisa perlu alasan dan
-konfirmasi.
+dan kredit kas/bank. Jenis jurnal yang boleh ditautkan hanya **HUTANG**,
+**BAYAR**, atau **UMUM** (jurnal manual legacy/test); SALDO_AWAL, PANJAR,
+TRANSFER, PIUTANG, TERIMA, dan REVERSAL ditolak. Jurnal dengan bunga/denda
+negatif atau kredit ke akun bunga pinjaman/BEBAN juga ditolak karena pembayaran
+pinjaman tidak boleh mengkredit beban. Guard ini hanya untuk tautan baru; data
+lama yang sudah tertaut tetap dibaca apa adanya. Satu jurnal hanya boleh
+ditautkan sekali; satu angsuran boleh memiliki beberapa pembayaran. Cicilan ≤
+sisa tidak membutuhkan konfirmasi selisih. Pokok melebihi sisa ditolak; bunga
+di atas sisa perlu alasan dan konfirmasi.
 
 Pembatalan catatan pembayaran/pencairan dilakukan melalui modul Pinjaman LPD,
 dengan alasan dan reversal pada tanggal asli. Histori tidak dihapus. Pencairan
@@ -709,7 +714,14 @@ serta mutasi membaca jurnal asli dan pembaliknya agar cocok dengan GL.
 - Pokok/bunga jadwal bilangan bulat ≥ 0.
 - Minimal satu baris jadwal dan total pokok jadwal = sisa pokok awal.
 - Tenor (bila diisi) bilangan bulat > 0.
-- Jurnal pencairan (bila diisi) ada dan seimbang.
+- Tanggal mulai tidak boleh di masa depan (jalur pustaka menerima opsi
+  `sekarang` untuk test deterministik).
+- Jurnal pencairan (bila diisi) ada, seimbang, dan hanya boleh **D akun kas
+  pinjaman / K 2050** sebesar `pokok_awal`: debit neto kas = `pokok_awal`,
+  kredit neto 2050 = `pokok_awal`, tidak ada akun lain, debit kas hanya pada
+  `akun_kas` pinjaman, dan tanggal jurnal = `tanggal_mulai`. Jalur UI
+  `simpanPinjamanLpd` memakai builder jurnal internal yang selalu memenuhi
+  bentuk ini.
 
 ### Rekonsiliasi 2050 vs jadwal (DB-16f)
 

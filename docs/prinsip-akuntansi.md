@@ -259,6 +259,19 @@ Modul pinjaman LPD memisahkan **jadwal** dari **jurnal**:
 - `jurnal_pencairan_id = NULL` berarti pinjaman sudah berjalan: sisa pokok
   harus sudah ada di Saldo Awal 2050 dan modul **tidak** membuat jurnal
   pencairan baru.
+- **Batas API pustaka vs jalur UI (T-PJ16).** Service di `src/db/pinjaman.ts`
+  (`buatPinjaman`, `simpanPinjamanLpd`, `tautkanPembayaran`) bisa dipanggil
+  langsung tanpa form. Jalur UI normal tidak berubah; yang ditegakkan service:
+  - jurnal pencairan wajib **D akun kas pinjaman / K 2050** sebesar `pokok_awal`,
+    bertanggal `tanggal_mulai`, tanpa akun lain; `D 4008 / K 2050` ditolak;
+  - `tanggal_mulai` tidak boleh di masa depan; pemanggil test dapat mengirim
+    opsi `sekarang`;
+  - tautan pembayaran hanya menerima jurnal **HUTANG/BAYAR/UMUM**, dengan
+    bunga/denda tidak negatif dan tanpa kredit ke akun bunga/BEBAN;
+  - guard berlaku untuk tautan baru. Data lama yang sudah tertaut tidak
+    diblokir dan tetap dibaca apa adanya; temuan audit yang menandainya adalah
+    kontrol non-blok, bukan izin mengedit jurnal lama.
+  Perbaikan data tetap lewat modul pinjaman/jurnal balik, bukan SQL langsung.
 - **Pelunasan tanpa `angsuran_id` (T-B09): skema mengizinkan
   `pinjaman_bayar.angsuran_id` NULL dan `tautkanPembayaran` mendukungnya,
   tetapi UI/IPC sengaja tidak mengekspos alur pelunasan.** Bila data seperti itu

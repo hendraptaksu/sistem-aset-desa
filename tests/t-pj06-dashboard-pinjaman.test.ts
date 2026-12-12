@@ -143,7 +143,7 @@ function buat(
     akun_bunga: '5063',
     pokok_awal: input.total,
     sisa_pokok_awal: input.total,
-    tanggal_mulai: '2026-01-01',
+    tanggal_mulai: '2026-01-02',
     tenor_bulan: input.angsuran.length,
     jurnal_pencairan_id: input.jurnalPencairanId,
     angsuran: input.angsuran,
