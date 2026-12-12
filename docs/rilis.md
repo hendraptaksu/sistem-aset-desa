@@ -100,7 +100,7 @@ electron-builder untuk Linux. Jangan menghapusnya setelah build Windows.
 6. Verifikasi hasil di Windows:
 
    ```powershell
-   Get-AuthenticodeSignature "dist\KeuanganPuraDalemPuri-Setup-2.2.0.exe" |
+   Get-AuthenticodeSignature "dist\KeuanganPuraDalemPuri-Setup-2.3.0.exe" |
      Format-List Status, SignerCertificate
    ```
 
@@ -193,8 +193,8 @@ diam-diam (pesan ramah di banner) dan dicoba lagi pada jadwal berikutnya.
 
 ### Uji cepat
 
-1. Pasang versi lama (mis. 2.2.0) di Windows.
-2. Buat rilis baru (mis. 2.3.0) dan tunggu CI selesai.
-3. Buka aplikasi lama → banner “Versi 2.3.0 tersedia” → **Unduh update** →
+1. Pasang versi lama (mis. 2.3.0) di Windows.
+2. Buat rilis baru (mis. 2.4.0) dan tunggu CI selesai.
+3. Buka aplikasi lama → banner “Versi 2.4.0 tersedia” → **Unduh update** →
    **Pasang & mulai ulang**.
 4. Pastikan versi di Pengaturan berubah dan data pembukuan tetap ada.

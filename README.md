@@ -5,7 +5,7 @@ dicatat sebagai **jurnal double-entry** (debit = kredit), lalu seluruh saldo,
 laba, dan laporan dihitung ulang dari jurnal. Tidak ada server, cloud, atau
 angka turunan yang disimpan mati.
 
-- **Versi:** 2.2.0
+- **Versi:** 2.3.0
 - **Teknologi:** Electron + React + TypeScript + SQLite (`better-sqlite3`)
 - **Platform:** Windows (installer NSIS dan portable); dev juga bisa di macOS/Linux
 - **Data:** satu file `pura.db` per instalasi
