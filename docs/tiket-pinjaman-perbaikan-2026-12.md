@@ -25,7 +25,7 @@ commit, mis. `fix(pinjaman): koreksi Saldo Awal 2050 saat hapus BERJALAN (T-PJ09
 | T-PJ14 | P2 | Tolak akun bunga 5050 (tabrakan dengan akun denda) | `fix/pinjaman-audit-2026-12` | S | ✅ |
 | T-PJ15 | P2 | Kunci periode subledger pinjaman: default-tolak + konfirmasi + audit | `fix/pinjaman-audit-2026-12` | M | ✅ |
 | T-PJ16 | P3 | Hardening API pustaka dan audit konsistensi jadwal | `fix/pinjaman-audit-2026-12` | M | ✅ |
-| T-PJ17 | P3 | Hitungan kecil, pesan UI, dan dokumentasi | `fix/pinjaman-audit-2026-12` | S | ⬜ |
+| T-PJ17 | P3 | Hitungan kecil, pesan UI, dan dokumentasi | `fix/pinjaman-audit-2026-12` | S | ✅ |
 
 Status: ⬜ belum · 🔶 berjalan · ✅ selesai · ⏸ menunggu keputusan · ⛔ batal.
 

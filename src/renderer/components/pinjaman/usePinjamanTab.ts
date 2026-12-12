@@ -35,6 +35,7 @@ import {
   formBerisiData,
   hitungSisaKoreksi,
   jadwalBerisiData,
+  jumlahBarisKoreksi,
   kunciTargetPembatalan,
   PESAN_TENOR_MELAMPAUI_BATAS,
   AKUN_BUNGA_PINJAMAN_UI,
@@ -1362,7 +1363,10 @@ export function usePinjamanTab() {
 
     koreksiBusyRef.current = true;
     setKoreksiBusy(true);
-    const jumlahBaris = keAwalKoreksi + jadwalKoreksi.length;
+    const jumlahBaris = jumlahBarisKoreksi(
+      hitungKoreksi.terkunci,
+      jadwalKoreksi,
+    );
     try {
       const r = await api.pinjamanKoreksiJadwal({
         id,

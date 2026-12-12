@@ -17,6 +17,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { openDb } from '../src/db/database.js';
 import { AKUN_MODAL } from '../src/db/coa.js';
 import {
+  batalkanPembayaranPinjaman,
   bayarAngsuranPinjaman,
   getPinjaman,
   laporanMutasiPinjaman,
@@ -653,6 +654,132 @@ describe('DB-16e — mutasi bulanan dari jurnal', () => {
       tanggal_jurnal: '2026-02-05',
       tanggal_bayar: '2026-02-05',
     });
+  });
+
+  // T-PJ17: jurnal balik tetap ada di histori (neto nol), tetapi bukan
+  // "catatan pembayaran" aktif. Referensi bukti harus dari pembayaran aktif.
+  it('tidak menghitung pembayaran yang dibatalkan sebagai catatan pembayaran', () => {
+    const db = openDb(':memory:');
+    dbTerbuka.push(db);
+    const awal = postingJurnal(db, {
+      header: {
+        id: 'awal-batal-16e',
+        tanggal: '2026-01-01',
+        no_bukti: 'SA-BATAL',
+        keterangan: 'Saldo awal uji pembatalan mutasi',
+        jenis: 'SALDO_AWAL',
+      },
+      baris: [D('1001', RP(200_000_000)), K(AKUN_MODAL, RP(200_000_000))],
+    });
+    expect(awal.tersimpan, awal.errors.join(' ')).toBe(true);
+
+    const simpan = simpanPinjamanLpd(db, {
+      id: 'pjr-batal-16e',
+      mode: 'PENCAIRAN',
+      kreditur: 'LPD Desa Adat',
+      tanggal: '2026-01-02',
+      akunKas: '1014',
+      akunBunga: '5063',
+      pokok: RP(6_000_000),
+      tenor: 2,
+      catatan: 'Pinjaman uji pembatalan mutasi',
+      angsuran: [1, 2].map((ke) => ({
+        ke,
+        jatuh_tempo: `2026-0${ke + 1}-01`,
+        pokok: RP(3_000_000),
+        bunga: RP(100_000),
+        catatan: `Angsuran ${ke}`,
+      })),
+    });
+    expect(simpan.tersimpan, simpan.errors.join(' ')).toBe(true);
+    const pinjamanId = simpan.pinjaman!.id;
+    const a1 = simpan.pinjaman!.angsuran![0];
+
+    const cicil = (
+      id: string,
+      tanggal: string,
+      pokok: number,
+      bunga: number,
+      noBukti: string,
+    ): void => {
+      const hasil = bayarAngsuranPinjaman(db, {
+        id,
+        jurnal_id: `j-${id}`,
+        pinjaman_id: pinjamanId,
+        angsuran_id: a1.id,
+        tanggal,
+        akun_kas: '1014',
+        pokok,
+        bunga,
+        denda: 0,
+        noBukti,
+        catatan: `Cicilan angsuran 1 (${noBukti})`,
+      });
+      expect(hasil.tersimpan, hasil.errors.join(' ')).toBe(true);
+    };
+    cicil('pby-b1', '2026-02-05', RP(1_000_000), RP(100_000), 'B-B1');
+    cicil('pby-b2', '2026-02-20', RP(2_000_000), 0, 'B-B2');
+
+    const sebelum = laporanMutasiPinjaman(db, pinjamanId, {
+      periode: '2026-02',
+    });
+    expect(sebelum.jadwal[0]).toMatchObject({
+      jumlah_pembayaran: 2,
+      pembayaran_id: 'pby-b1',
+      no_bukti: 'B-B1',
+    });
+
+    // Batalkan cicilan pertama: satu catatan aktif tersisa (B-B2).
+    const batal1 = batalkanPembayaranPinjaman(db, {
+      id: 'pby-b1',
+      alasan: 'Nominal cicilan pertama salah dicatat',
+    });
+    expect(batal1.tersimpan, batal1.errors.join(' ')).toBe(true);
+
+    const setelahSatu = laporanMutasiPinjaman(db, pinjamanId, {
+      periode: '2026-02',
+    });
+    expect(setelahSatu.jadwal[0]).toMatchObject({
+      jumlah_pembayaran: 1,
+      pembayaran_id: 'pby-b2',
+      jurnal_id: 'j-pby-b2',
+      no_bukti: 'B-B2',
+      tanggal_jurnal: '2026-02-20',
+      pokok_realisasi: RP(2_000_000),
+      bunga_realisasi: 0,
+    });
+    expect(setelahSatu.outstanding).toBe(RP(4_000_000));
+
+    // Batalkan cicilan kedua: tidak ada catatan aktif, referensi kosong.
+    const batal2 = batalkanPembayaranPinjaman(db, {
+      id: 'pby-b2',
+      alasan: 'Cicilan kedua juga salah dan dibatalkan',
+    });
+    expect(batal2.tersimpan, batal2.errors.join(' ')).toBe(true);
+
+    const setelahDua = laporanMutasiPinjaman(db, pinjamanId, {
+      periode: '2026-02',
+    });
+    expect(setelahDua.jadwal[0]).toMatchObject({
+      jumlah_pembayaran: 0,
+      pembayaran_id: null,
+      jurnal_id: null,
+      no_bukti: null,
+      tanggal_bayar: null,
+      tanggal_jurnal: null,
+      pokok_realisasi: 0,
+      bunga_realisasi: 0,
+      dibayar: false,
+    });
+    expect(setelahDua.outstanding).toBe(RP(6_000_000));
+    // Histori tetap terlihat: 2 pembayaran asli + 2 jurnal balik, semuanya
+    // bukan catatan aktif (pasangan asli ikut ditandai dibatalkan).
+    expect(setelahDua.bulanan[0].pembayaran).toHaveLength(4);
+    expect(
+      setelahDua.bulanan[0].pembayaran.filter((p) => p.dibatalkan),
+    ).toHaveLength(4);
+    expect(setelahDua.total_pokok).toBe(0);
+    expect(setelahDua.total_bunga).toBe(0);
   });
 
   it('memfilter satu bulan dan menampilkan periode kosong tanpa mengubah saldo', () => {

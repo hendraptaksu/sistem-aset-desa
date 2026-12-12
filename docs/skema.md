@@ -685,8 +685,13 @@ Tidak ada kolom `sisa_pokok`, `saldo_berjalan`, atau nominal pembayaran di
 | Bayar angsuran | D 2050 (pokok) + D akun bunga (bunga) + D beban denda bila ada / K kas/bank |
 | Pinjaman sudah berjalan | tidak ada jurnal pencairan; sisa pokok di Saldo Awal 2050 |
 
-Pembayaran wajib memakai jurnal yang sudah ada, seimbang, memuat debit 2050,
-dan kredit kas/bank. Jenis jurnal yang boleh ditautkan hanya **HUTANG**,
+Pembayaran **pokok** wajib memakai jurnal yang sudah ada, seimbang, memuat
+debit 2050, dan kredit kas/bank. Pembayaran **bunga/denda saja** (pokok 0)
+**boleh** tanpa debit 2050: service pinjaman menandai jurnal HUTANG itu dengan
+`konteks: PINJAMAN_BAYAR`, sehingga aturan “jurnal HUTANG wajib memakai 2050
+atau 2060” tidak berlaku. Penanda `konteks` hanya tersedia di service pinjaman
+dan tidak dapat dikirim lewat form jurnal manual; jurnal HUTANG manual tetap
+wajib memuat 2050/2060. Jenis jurnal yang boleh ditautkan hanya **HUTANG**,
 **BAYAR**, atau **UMUM** (jurnal manual legacy/test); SALDO_AWAL, PANJAR,
 TRANSFER, PIUTANG, TERIMA, dan REVERSAL ditolak. Jurnal dengan bunga/denda
 negatif atau kredit ke akun bunga pinjaman/BEBAN juga ditolak karena pembayaran

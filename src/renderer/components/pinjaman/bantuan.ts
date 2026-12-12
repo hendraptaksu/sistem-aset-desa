@@ -414,6 +414,19 @@ export function validasiJadwalKoreksi(f: {
   return null;
 }
 
+/**
+ * T-PJ17: jumlah baris total setelah koreksi jadwal = baris terkunci + baris
+ * pengganti. Jangan memakai nomor `ke` terakhir baris terkunci: nomor `ke`
+ * pada data lama bisa tidak kontigu, sehingga `max(ke) + jumlah baris baru`
+ * melebih-lebihkan jumlah baris yang benar-benar tersimpan.
+ */
+export function jumlahBarisKoreksi(
+  terkunci: readonly PinjamanAngsuran[],
+  jadwal: readonly BarisJadwal[],
+): number {
+  return terkunci.length + jadwal.length;
+}
+
 /** UI-PJ07 — filter status daftar pinjaman (T-PJ12: tambah Lunas). */
 export type FilterStatusPinjaman = 'aktif' | 'lunas' | 'semua' | 'dibatalkan';
 

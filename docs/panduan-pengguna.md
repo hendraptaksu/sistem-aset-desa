@@ -370,7 +370,10 @@ dibatalkan, masukkan kembali pembayaran yang benar melalui **Bayar Angsuran**.
 Tombol **Hapus pinjaman berjalan** hanya untuk membetulkan salah ketik saat
 mencatat pinjaman mode **Sudah berjalan** yang belum memiliki pembayaran
 maupun jurnal. Pinjaman dengan pembayaran (termasuk yang sudah dibatalkan)
-atau jurnal tertaut tidak dapat dihapus; benahi lewat pembatalan/koreksi.
+atau jurnal tertaut tidak dapat dihapus; membatalkan pembayaran **tidak**
+membuka tombol hapus karena histori tetap mengunci. Untuk pinjaman yang sudah
+tersentuh, gunakan **Koreksi header** (lihat bagian berikutnya) dan selesaikan
+2050 lewat **Wizard Koreksi Saldo Awal**.
 
 1. Buka detail pinjaman, lalu klik **Hapus pinjaman berjalan**.
 2. Modal menampilkan **sisa pokok awal**, **Saldo Awal 2050 saat ini**, dan

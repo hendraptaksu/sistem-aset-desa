@@ -60,6 +60,12 @@ export type PembayaranMutasiPinjaman = {
   catatan?: string;
   no_bukti?: string;
   keterangan?: string;
+  /**
+   * T-PJ17: true untuk baris jurnal balik (`reversal_of` jurnal pembayaran).
+   * Baris batal tetap masuk histori/nominal (neto nol), tetapi tidak dihitung
+   * sebagai catatan pembayaran aktif pada jadwal vs realisasi.
+   */
+  dibatalkan?: boolean;
 };
 
 /** Rencana angsuran yang dibandingkan dengan realisasi jurnal. */
@@ -107,6 +113,8 @@ export type RincianMutasiPembayaran = {
   bunga: number;
   denda: number;
   kas_keluar: number;
+  /** T-PJ17: baris ini adalah jurnal balik, bukan pembayaran aktif. */
+  dibatalkan?: boolean;
 };
 
 export type MutasiPinjamanBulanan = {
@@ -388,6 +396,7 @@ export function hitungMutasiPinjaman(
       keterangan: String(p.keterangan ?? ''),
       catatan: String(p.catatan ?? ''),
       angsuran_id: p.angsuran_id,
+      dibatalkan: p.dibatalkan === true,
       ...rincianDariJurnal(
         p.jurnal_id,
         petaBaris,
@@ -508,9 +517,14 @@ export function hitungMutasiPinjaman(
     .map((a) => {
       const daftar = perAngsuran.get(a.id) ?? [];
       // T-B08: angsuran boleh dicicil (`angsuran_id` boleh ganda). Referensi
-      // bukti diisi dari pembayaran pertama (tertua menurut tanggal jurnal)
-      // agar jejak bukti tidak hilang; `jumlah_pembayaran` menandai cicilan.
-      const p = daftar[0];
+      // bukti diisi dari pembayaran aktif pertama (tertua menurut tanggal
+      // jurnal) agar jejak bukti tidak hilang; `jumlah_pembayaran` menandai
+      // cicilan.
+      // T-PJ17: jurnal balik tetap ada di histori dan nominal realisasi
+      // (neto nol), tetapi bukan catatan pembayaran aktif. Jangan menampilkan
+      // "dibayar dalam N catatan" untuk pembayaran yang sudah dibatalkan.
+      const aktif = daftar.filter((it) => !it.dibatalkan);
+      const p = aktif[0];
       const pokokRealisasi = daftar.reduce((s, it) => s + it.pokok, 0);
       const bungaRealisasi = daftar.reduce((s, it) => s + it.bunga, 0);
       const dendaRealisasi = daftar.reduce((s, it) => s + it.denda, 0);
@@ -533,7 +547,7 @@ export function hitungMutasiPinjaman(
         selisih_bunga: bungaRealisasi - a.bunga,
         dibayar: ringkasan.dibayar,
         status: ringkasan.status,
-        jumlah_pembayaran: daftar.length,
+        jumlah_pembayaran: aktif.length,
         pembayaran_id: p?.pembayaran_id ?? null,
         jurnal_id: p?.jurnal_id ?? null,
         no_bukti: p?.no_bukti ?? null,

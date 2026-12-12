@@ -63,8 +63,11 @@ Status: ⬜ belum · 🔶 berjalan · ✅ selesai · ⛔ batal
      histori, tapi butuh bump `SCHEMA_VERSION`; simpan sebagai opsi terakhir.
 - **Acceptance:**
   - Operator dapat membetulkan pinjaman BERJALAN yang salah ketik tanpa SQL.
-  - Pinjaman yang sudah punya pembayaran aktif tetap tidak bisa dihapus
-    (harus batalkan pembayaran dulu — pola yang sama dengan pencairan).
+  - Pinjaman yang sudah punya pembayaran **aktif** tetap tidak bisa dihapus.
+    Membatalkan pembayaran **tidak** membuka hapus: baris `pinjaman_bayar`
+    (termasuk yang dibatalkan) tetap ada dan mengunci lewat FK. Untuk kasus
+    itu gunakan koreksi header (T-PJ11) atau jalur Saldo Awal 2050 yang
+    dijelaskan T-PJ09.
   - Audit integritas tidak menambah temuan baru akibat jalur ini; test reg +
     test baru untuk guard "belum tersentuh".
 - **Implementasi (2026-12-09):** Opsi 1 — `hapusPinjamanBerjalan` (DB), channel
@@ -72,6 +75,13 @@ Status: ⬜ belum · 🔶 berjalan · ✅ selesai · ⛔ batal
   BERJALAN, nol baris `pinjaman_bayar` (termasuk yang dibatalkan), tanpa jurnal
   tertaut, alasan ≥5 karakter; snapshot lengkap dicatat sebagai audit
   `PINJAMAN-HAPUS`. Tidak ada perubahan skema/`SCHEMA_VERSION`.
+- **Batas penting (T-PJ17):** jalur hapus ini **hanya** untuk pinjaman yang
+  belum tersentuh sama sekali. Pembayaran yang sudah dibatalkan tetap
+  mengunci baris/jadwal karena histori `pinjaman_bayar` tidak dihapus, jadi
+  membatalkan pembayaran bukan cara membuka tombol hapus. Untuk pinjaman
+  tersentuh, gunakan **Koreksi header** (T-PJ11) untuk `sisa_pokok_awal`/
+  `kreditur`/`catatan`, dan **T-PJ09** untuk konsekuensi Saldo Awal 2050
+  (konfirmasi + audit, koreksi 2050 lewat Wizard Koreksi Saldo Awal).
 
 ## T-PJ02 · Cetak/ekspor Kartu Utang + Rekonsiliasi pinjaman
 
@@ -196,8 +206,10 @@ Status: ⬜ belum · 🔶 berjalan · ✅ selesai · ⛔ batal
      sama dengan `sisa`; baris terkunci tidak bisa diedit; generator tetap
      tersedia sebagai bantuan.
   6. Audit `PINJAMAN-JADWAL-KOREKSI` tercatat; detail dan Ringkasan langsung
-     mengikuti jadwal baru; tidak ada jurnal baru sehingga kunci periode dan
-     laporan periode lampau tidak berubah.
+     mengikuti jadwal baru; tidak ada jurnal baru sehingga jurnal, outstanding,
+     Neraca, dan kunci periode tidak berubah. Laporan **jadwal vs realisasi**
+     periode lampau dapat berubah karena baris rencana diganti — yang dibatasi
+     “tidak berubah” adalah jurnal/outstanding/Neraca, bukan tampilan rencana.
   7. `npm run typecheck`, `npm test`, dan `npm run build` lulus.
 - **Test:**
   - Baru: `tests/pinjaman-koreksi-jadwal.test.ts` — happy path BERJALAN dan

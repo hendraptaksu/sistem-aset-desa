@@ -1516,6 +1516,16 @@ export function laporanMutasiPinjaman(
     )
     .all(pinjaman.id) as RowMutasiBaris[];
 
+  // T-PJ17: jurnal balik menandai pasangan aslinya juga bukan pembayaran
+  // aktif. Baris asli dan jurnal balik tetap ditampilkan (neto nol) agar
+  // mutasi cocok dengan GL, tetapi `jumlah_pembayaran` hanya menghitung
+  // catatan yang masih aktif.
+  const pembatalan = new Map<string, Jurnal>();
+  for (const r of pembayaranRows) {
+    const batal = jurnalPembatalan(db, r.jurnal_id);
+    if (batal) pembatalan.set(String(r.jurnal_id), batal);
+  }
+
   const pembayaran: PembayaranMutasiPinjaman[] = pembayaranRows.map((r) => ({
     id: String(r.id),
     jurnal_id: String(r.jurnal_id),
@@ -1528,6 +1538,7 @@ export function laporanMutasiPinjaman(
     catatan: String(r.catatan ?? ''),
     no_bukti: String(r.no_bukti ?? ''),
     keterangan: String(r.keterangan ?? ''),
+    dibatalkan: pembatalan.has(String(r.jurnal_id)),
   }));
 
   const baris: BarisMutasiJurnal[] = barisRows.map((r) => ({
@@ -1540,13 +1551,13 @@ export function laporanMutasiPinjaman(
   // Pembatalan juga kejadian jurnal: tampilkan lawannya agar mutasi dan GL
   // cocok pada setiap periode, bukan menghapus kuitansi asli dari histori.
   for (const r of pembayaranRows) {
-    const batal = jurnalPembatalan(db, r.jurnal_id);
+    const batal = pembatalan.get(String(r.jurnal_id));
     if (!batal) continue;
     pembayaran.push({
       id: `${r.id}:batal`, jurnal_id: batal.id, tanggal: batal.tanggal,
       tanggal_bayar: batal.tanggal, angsuran_id: r.angsuran_id,
       catatan: 'Pembatalan catatan pembayaran', no_bukti: batal.no_bukti,
-      keterangan: batal.keterangan,
+      keterangan: batal.keterangan, dibatalkan: true,
     });
     for (const b of getJurnalDetail(db, batal.id)?.baris ?? [])
       baris.push({ jurnal_id: batal.id, akun_kode: b.akun_kode, debit: b.debit, kredit: b.kredit });

@@ -289,10 +289,14 @@ Modul pinjaman LPD memisahkan **jadwal** dari **jurnal**:
   ulang = `outstanding − Σ sisa_pokok baris terkunci`, dan
   `pinjaman.tenor_bulan` disamakan dengan jumlah seluruh baris. Jurnal,
   `pinjaman_bayar`, akun 2050, Saldo Awal, `pokok_awal`, dan `sisa_pokok_awal`
-  **tidak disentuh** sehingga outstanding dan seluruh laporan periode lampau
-  tidak berubah. Total pokok seluruh baris setelah koreksi tetap sama dengan
-  `sisa_pokok_awal`. Setiap koreksi menulis audit `PINJAMAN-JADWAL-KOREKSI`
-  berisi alasan dan snapshot jadwal sebelum/sesudah dalam transaksi yang sama.
+  **tidak disentuh** sehingga jurnal, outstanding, Neraca, dan nominal Kartu
+  Utang (pokok/bunga/denda/kas keluar) tidak berubah. Yang **dapat berubah**
+  adalah laporan **jadwal vs realisasi** untuk periode lampau: baris rencana
+  yang diganti tidak lagi tampil di sana karena laporan membaca
+  `pinjaman_angsuran` saat dibuka. Total pokok seluruh baris setelah koreksi
+  tetap sama dengan `sisa_pokok_awal`. Setiap koreksi menulis audit
+  `PINJAMAN-JADWAL-KOREKSI` berisi alasan dan snapshot jadwal sebelum/sesudah
+  dalam transaksi yang sama.
 
 - **Koreksi header pinjaman BERJALAN (T-PJ11) tidak mengubah jurnal.**
   `sisa_pokok_awal`, `kreditur`, dan `catatan` boleh dikoreksi setelah ada
