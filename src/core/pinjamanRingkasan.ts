@@ -55,6 +55,45 @@ export function sisaAngsuran(a: PinjamanAngsuran): {
   };
 }
 
+/** T-PJ12: status pinjaman diturunkan dari outstanding dan seluruh angsuran. */
+export type StatusPinjaman = 'Aktif' | 'Lunas' | 'Dibatalkan';
+
+export type StatusPinjamanHitung = {
+  status: StatusPinjaman;
+  /**
+   * True bila outstanding pokok sudah 0 tetapi jadwal masih punya kewajiban
+   * bunga. Pinjaman seperti ini tetap **Aktif**; penanda dipakai UI untuk
+   * menampilkan anotasi "Pokok lunas, bunga belum".
+   */
+  pokokLunasBungaBelum: boolean;
+};
+
+/**
+ * `Lunas` hanya bila outstanding pokok 0 **dan** semua baris jadwal LUNAS
+ * (atau tidak ada baris jadwal). Outstanding 0 dengan bunga yang belum dibayar
+ * tetap `Aktif`. Aturan LUNAS per baris tetap milik `sisaAngsuran`; fungsi ini
+ * tidak menghitung ulang nominal.
+ */
+export function statusPinjaman(p: Pinjaman): StatusPinjamanHitung {
+  if (p.status === 'DIBATALKAN')
+    return { status: 'Dibatalkan', pokokLunasBungaBelum: false };
+
+  const outstanding = p.outstanding ?? p.sisa_pokok_awal;
+  const belumLunas = (p.angsuran ?? [])
+    .map((a) => sisaAngsuran(a))
+    .filter((a) => a.status !== 'LUNAS');
+
+  if (outstanding === 0 && belumLunas.length === 0)
+    return { status: 'Lunas', pokokLunasBungaBelum: false };
+
+  const pokokLunasBungaBelum =
+    outstanding === 0 &&
+    belumLunas.every((a) => a.sisaPokok === 0) &&
+    belumLunas.some((a) => a.sisaBunga > 0);
+
+  return { status: 'Aktif', pokokLunasBungaBelum };
+}
+
 export type AngsuranPerluDibayar = {
   pinjaman: Pinjaman;
   angsuran: PinjamanAngsuran;
@@ -114,14 +153,17 @@ export type RingkasanPinjaman = {
 };
 
 /**
- * KPI Ringkasan + daftar aksi cepat. Pinjaman DIBATALKAN tidak dihitung sama
- * sekali; total sisa pokok menjumlahkan `outstanding` pinjaman aktif.
+ * KPI Ringkasan + daftar aksi cepat. Pinjaman DIBATALKAN dan Lunas tidak
+ * dihitung aktif (definisi `statusPinjaman` yang sama dengan dashboard);
+ * total sisa pokok menjumlahkan `outstanding` pinjaman aktif.
  */
 export function ringkasanPinjaman(
   list: Pinjaman[],
   sekarang: string,
 ): RingkasanPinjaman {
-  const pinjamanAktif = list.filter((p) => p.status !== 'DIBATALKAN');
+  const pinjamanAktif = list.filter(
+    (p) => statusPinjaman(p).status === 'Aktif',
+  );
   const perluDibayar = angsuranPerluDibayar(pinjamanAktif, sekarang);
   return {
     totalSisaPokok: pinjamanAktif.reduce((s, p) => s + (p.outstanding ?? 0), 0),

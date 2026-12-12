@@ -44,7 +44,7 @@ import {
   Select,
   TextInput,
 } from './ui.js';
-import { Toast } from './Toast.js';
+import { PesanToast, Toast } from './Toast.js';
 import { SaldoAwalGuard } from './SaldoAwalGuard.js';
 import { PetunjukAkunKembar } from './PetunjukAkunKembar.js';
 import { SaranNomorBukti } from './SaranNomorBukti.js';
@@ -259,14 +259,14 @@ const KONFIG: Record<JenisFormTransaksi, KonfigurasiForm> = {
     mode: 'PENDAPATAN_PIUTANG',
     judul: 'Catat Piutang',
     deskripsi:
-      'Catat pendapatan yang sudah menjadi hak tetapi uangnya belum diterima. Piutang (1050) bertambah dan pendapatan diakui; kas belum masuk.',
+      'Catat pendapatan yang sudah diterima petugas tetapi belum disetor ke kas pura. Piutang (1050) bertambah dan pendapatan diakui; kas pura belum masuk.',
     placeholderKeterangan:
-      'cth: Pendapatan lain-lain belum dibayar — nama pihak',
-    keteranganPratinjau: 'Pendapatan belum dibayar',
+      'cth: Pendapatan lain-lain diterima petugas, belum disetor — nama petugas',
+    keteranganPratinjau: 'Pendapatan diterima petugas, belum disetor',
     labelTombol: 'Simpan Piutang',
     labelPendapatan: 'Akun pendapatan (Laba Rugi)',
     hintPendapatan:
-      'Pilih akun pendapatan, mis. 4050 PENDAPATAN LAIN LAIN. Tulis nama pihak di Keterangan.',
+      'Pilih akun pendapatan, mis. 4050 PENDAPATAN LAIN LAIN. Tulis nama pihak di Keterangan, mis. nama petugas yang menerima uang.',
   },
 };
 
@@ -288,6 +288,29 @@ export async function muatSisaUtangUsaha(tanggal: string): Promise<number> {
     sampai: tanggal,
   });
   return hasil.saldoAkhir;
+}
+
+/**
+ * T-PT06: saldo 1050 (piutang / kas belum disetor) s/d tanggal transaksi.
+ * Nilainya agregat, tanpa rincian per petugas (D5).
+ */
+export async function muatSisaPiutang(tanggal: string): Promise<number> {
+  const hasil = await api.laporanBukuBesar({
+    akun_kode: AKUN_PIUTANG,
+    sampai: tanggal,
+  });
+  return hasil.saldoAkhir;
+}
+
+/**
+ * T-PT06: panel sisa piutang hanya relevan saat sumber uang yang dipilih
+ * adalah akun 1050 pada form Terima Uang. Sumber lain tidak menampilkannya.
+ */
+export function tampilkanSisaPiutang(
+  jenis: JenisFormTransaksi,
+  akunLawan: string,
+): boolean {
+  return jenis === 'TERIMA' && akunLawan === AKUN_PIUTANG;
 }
 
 /**
@@ -366,6 +389,89 @@ export function SisaUtangUsahaInfo({
   );
 }
 
+/**
+ * T-PT06: kotak info sisa piutang (1050) untuk form Terima Uang saat sumber
+ * 1050 dipilih. Dipisah dari form agar mudah diuji tanpa IPC. `nominal`
+ * opsional dipakai untuk memberi petunjuk sebelum submit bila isian melebihi
+ * saldo; backend T-PT01 tetap menjadi pengaman terakhir.
+ */
+export function SisaPiutangInfo({
+  status,
+  onIsi,
+  nominal,
+}: {
+  status: StatusSisaUtang;
+  onIsi: (nominal: number) => void;
+  /** Nominal yang sedang diisi di form (sen). */
+  nominal?: number;
+}) {
+  const sukses = status.status === 'sukses' ? status : null;
+  const saldo = sukses?.saldoAkhir ?? 0;
+  const nominalTerisi = nominal ?? 0;
+  const melebihi =
+    sukses !== null && nominalTerisi > 0 && nominalTerisi > Math.max(saldo, 0);
+
+  return (
+    <div
+      data-testid="sisa-piutang"
+      className="rounded-xl border border-sky-200 bg-sky-50 px-4 py-3 text-[15px] text-sky-900"
+    >
+      <div role="status" aria-live="polite" aria-atomic="true">
+        {status.status === 'memuat' ? (
+          <p>Memuat sisa piutang (1050)…</p>
+        ) : status.status === 'gagal' ? (
+          <p>
+            Sisa piutang (1050) gagal dimuat. {status.pesan} Form tetap bisa diisi
+            manual.
+          </p>
+        ) : status.status === 'idle' ? (
+          <p>Isi tanggal yang valid untuk melihat sisa piutang (1050).</p>
+        ) : (
+          <>
+            <p className="font-semibold">
+              {`Sisa piutang (1050) saat ini: ${formatRp(status.saldoAkhir)}`}
+            </p>
+            {status.saldoAkhir < 0 && (
+              <p className="mt-1 text-sm" role="alert">
+                Saldo piutang (1050) negatif — setoran pelunasan melebihi piutang
+                yang tercatat. Periksa Catat Piutang atau koreksi jurnal 1050
+                sebelum menyimpan setoran berikutnya.
+              </p>
+            )}
+            {status.saldoAkhir === 0 && (
+              <p className="mt-1 text-sm">
+                Tidak ada sisa piutang (1050) per tanggal ini. Catat piutang
+                terlebih dahulu bila uangnya belum tercatat.
+              </p>
+            )}
+          </>
+        )}
+      </div>
+      {melebihi && sukses && (
+        <p
+          role="alert"
+          data-testid="peringatan-nominal-piutang"
+          className="mt-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm font-semibold text-amber-900"
+        >
+          {`Nominal melebihi sisa piutang (1050) ${formatRp(sukses.saldoAkhir)}. ` +
+            'Kelebihan setoran akan membuat saldo 1050 minus; periksa lagi sebelum menyimpan.'}
+        </p>
+      )}
+      {sukses && sukses.saldoAkhir > 0 && (
+        <div className="mt-2 flex justify-end">
+          <Button
+            type="button"
+            variant="ghost"
+            onClick={() => onIsi(sukses.saldoAkhir)}
+          >
+            Isi sesuai sisa piutang
+          </Button>
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function FormTransaksiTerpandu({
   jenis,
   coa,
@@ -411,6 +517,10 @@ export function FormTransaksiTerpandu({
   const [sisaUtang, setSisaUtang] = useState<StatusSisaUtang>({
     status: 'memuat',
   });
+  // T-PT06: status terpisah agar panel 1050 tidak berbagi hasil dengan 2060.
+  const [sisaPiutang, setSisaPiutang] = useState<StatusSisaUtang>({
+    status: 'idle',
+  });
 
   const [busy, setBusy] = useState(false);
   const busyRef = useRef(false);
@@ -430,6 +540,13 @@ export function FormTransaksiTerpandu({
   if (pemuatSisaUtangRef.current === null) {
     pemuatSisaUtangRef.current = buatPemuatSisaUtang();
   }
+  // T-PT06: pemuat terpisah untuk 1050; pola penjaga hasil lama sama.
+  const pemuatSisaPiutangRef = useRef<ReturnType<
+    typeof buatPemuatSisaUtang
+  > | null>(null);
+  if (pemuatSisaPiutangRef.current === null) {
+    pemuatSisaPiutangRef.current = buatPemuatSisaUtang(muatSisaPiutang);
+  }
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [lockOpen, setLockOpen] = useState(false);
   const [pesanKonfirmasi, setPesanKonfirmasi] = useState<string | null>(null);
@@ -441,6 +558,8 @@ export function FormTransaksiTerpandu({
   const saldoAwalPendingRef = useRef<{
     konfirmasi?: boolean;
   }>({});
+  // T-PT06: hanya form Terima Uang dengan sumber 1050 yang menampilkan panel.
+  const piutangTerpilih = tampilkanSisaPiutang(jenis, akunLawan);
 
   useEffect(
     () => () => {
@@ -490,6 +609,42 @@ export function FormTransaksiTerpandu({
       pemuat.batalkan();
     };
   }, [bayarUtang, tanggal, versiSisaUtang]);
+
+  // T-PT06: sisa piutang (1050) s/d tanggal transaksi, hanya saat sumber 1050
+  // dipilih. Hasil tanggal lama tidak boleh menimpa tanggal baru.
+  useEffect(() => {
+    if (!piutangTerpilih) {
+      pemuatSisaPiutangRef.current?.batalkan();
+      setSisaPiutang({ status: 'idle' });
+      return;
+    }
+    const pemuat = pemuatSisaPiutangRef.current;
+    if (!pemuat) return;
+    if (!tanggalKalenderValid(tanggal)) {
+      pemuat.batalkan();
+      setSisaPiutang({ status: 'idle' });
+      return;
+    }
+    let aktif = true;
+    setSisaPiutang({ status: 'memuat' });
+    pemuat
+      .muat(tanggal)
+      .then((saldoAkhir) => {
+        if (!aktif || saldoAkhir === null) return;
+        setSisaPiutang({ status: 'sukses', saldoAkhir });
+      })
+      .catch((e) => {
+        if (!aktif) return;
+        setSisaPiutang({
+          status: 'gagal',
+          pesan: pesanError(e, PESAN_MUAT_GAGAL),
+        });
+      });
+    return () => {
+      aktif = false;
+      pemuat.batalkan();
+    };
+  }, [piutangTerpilih, tanggal, versiSisaUtang]);
 
   // COA dimuat async oleh TransaksiTab. Isi pilihan awal saat datanya tiba,
   // tanpa menimpa pilihan yang sudah dibuat operator.
@@ -762,7 +917,7 @@ export function FormTransaksiTerpandu({
     setErrorSeq((n) => n + 1);
     tampilkanToast({
       tone: 'error',
-      pesan: 'Gagal menyimpan. Lihat detail di atas.',
+      pesan: 'Gagal menyimpan.\nLihat detail di atas.',
     });
   }
 
@@ -855,7 +1010,7 @@ export function FormTransaksiTerpandu({
       // UI-A11: toast menyebut nomor bukti agar operator bisa mencocokkan
       // dengan dokumen fisik tanpa membuka detail jurnal.
       setInfo(
-        `${pindah ? 'Pindah Dana' : 'Transaksi'} tersimpan — ${nomorTersimpan ?? 'tanpa nomor'}, ${formatTanggal(tanggal)}, ${formatRp(nominalTersimpan)}.`,
+        `${pindah ? 'Pindah Dana' : 'Transaksi'} tersimpan\n${nomorTersimpan ?? 'tanpa nomor'}, ${formatTanggal(tanggal)}, ${formatRp(nominalTersimpan)}.`,
       );
       // Tanggal & akun tetap; hanya isian yang mudah berulang yang dikosongkan.
       setNominal(0);
@@ -944,6 +1099,21 @@ export function FormTransaksiTerpandu({
         <div className="mt-3">
           <SisaUtangUsahaInfo
             status={sisaUtang}
+            onIsi={(saldoAkhir) => {
+              const nilai = nominalSisaUtang(saldoAkhir);
+              if (nilai === null) return;
+              setNominal(nilai);
+              setDirty(true);
+            }}
+          />
+        </div>
+      )}
+
+      {piutangTerpilih && (
+        <div className="mt-3">
+          <SisaPiutangInfo
+            status={sisaPiutang}
+            nominal={nominal}
             onIsi={(saldoAkhir) => {
               const nilai = nominalSisaUtang(saldoAkhir);
               if (nilai === null) return;
@@ -1275,16 +1445,16 @@ export function FormTransaksiTerpandu({
       {toast && (
         <div
           data-testid="transaksi-toast"
-          className="pointer-events-none fixed inset-x-0 bottom-4 z-30 flex justify-end px-4"
+          className="pointer-events-none fixed inset-x-0 top-4 z-30 flex justify-end px-4"
         >
           <div
-            className={`max-w-sm rounded-lg border px-3 py-2 text-[15px] font-semibold shadow-lg ${
+            className={`max-w-sm rounded-lg border px-3 py-2 text-[15px] shadow-lg ${
               toast.tone === 'success'
                 ? 'border-green-300 bg-green-50 text-green-800'
                 : 'border-red-300 bg-red-50 text-red-800'
             }`}
           >
-            {toast.pesan}
+            <PesanToast pesan={toast.pesan} />
           </div>
         </div>
       )}

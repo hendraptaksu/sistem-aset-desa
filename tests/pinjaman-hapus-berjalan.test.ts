@@ -4,9 +4,9 @@
 // - hanya pinjaman BERJALAN (`jurnal_pencairan_id` null);
 // - tidak boleh ada pembayaran apa pun, termasuk yang sudah dibatalkan;
 // - tidak boleh ada jurnal tertaut;
-// - alasan minimal 5 karakter;
+// - alasan minimal 5 karakter dan konfirmasi Saldo Awal (T-PJ09);
 // - hard delete menyentuh pinjaman + angsuran dan menulis snapshot audit
-//   `PINJAMAN-HAPUS`, tanpa menambah temuan audit integritas.
+//   `PINJAMAN-HAPUS`, lalu audit integritas memperingatkan kelebihan 2050.
 
 import { afterEach, describe, expect, it } from 'vitest';
 import type Database from 'better-sqlite3';
@@ -99,6 +99,7 @@ describe('T-PJ01 — hapus aman pinjaman berjalan', () => {
     const hasil = hapusPinjamanBerjalan(db, {
       id: ID,
       alasan: 'Salah ketik sisa pokok saat input',
+      konfirmasiSaldoAwal: true,
     });
 
     expect(hasil.tersimpan, hasil.errors.join(' ')).toBe(true);
@@ -136,13 +137,33 @@ describe('T-PJ01 — hapus aman pinjaman berjalan', () => {
       pinjaman: { id: string; kreditur: string };
       angsuran: { ke: number }[];
       pembayaran: unknown[];
+      konfirmasiSaldoAwal: boolean;
+      saldoAwal2050SaatHapus: number;
+      sisaPokokAwal: number;
+      gl2050SaatHapus: number;
     };
     expect(snapshot.pinjaman).toMatchObject({ id: ID, kreditur: 'LPD Uji' });
     expect(snapshot.angsuran.map((a) => a.ke)).toEqual([1, 2]);
     expect(snapshot.pembayaran).toEqual([]);
+    expect(snapshot).toMatchObject({
+      konfirmasiSaldoAwal: true,
+      saldoAwal2050SaatHapus: RP(10_000_000),
+      sisaPokokAwal: RP(10_000_000),
+      gl2050SaatHapus: RP(10_000_000),
+    });
 
-    // Jalur ini tidak boleh menambah temuan audit integritas.
-    expect(auditIntegritas(db)).toMatchObject({ ok: true, temuan: [] });
+    // T-PJ09: hapus BERJALAN tidak mengoreksi Saldo Awal/GL 2050. Audit
+    // integritas wajib mengingatkan kelebihan 2050, bukan lagi "tanpa temuan".
+    const auditSetelah = auditIntegritas(db);
+    expect(auditSetelah.ok).toBe(false);
+    expect(auditSetelah.temuan.map((t) => t.kode)).toContain(
+      'PINJAMAN_HAPUS_SALDO_AWAL_BELUM_DIKOREKSI',
+    );
+    expect(
+      auditSetelah.temuan.find(
+        (t) => t.kode === 'PINJAMAN_HAPUS_SALDO_AWAL_BELUM_DIKOREKSI',
+      )?.pesan,
+    ).toMatch(/utang non-LPD/);
   });
 
   it('menolak bila sudah ada pembayaran, termasuk pembayaran yang sudah dibatalkan', () => {

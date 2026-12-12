@@ -1,8 +1,18 @@
 import type { BarisJadwalAngsuran } from '../../../core/pinjamanAngsuran.js';
 import type { Pinjaman, PinjamanAngsuran, PinjamanBayar } from '../../../core/types.js';
 import type { ModePinjamanApi } from '../../lib/api.js';
+import type { Coa } from '../../../db/coa.js';
+import {
+  AKUN_BUNGA_PINJAMAN,
+  AKUN_DENDA_PINJAMAN,
+} from '../../../db/coa.js';
 import { tanggalKalenderValid } from '../../../core/posting.js';
+import { tambahBulanUtc } from '../../../core/pinjamanAngsuran.js';
 import { sisaAngsuran } from '../../../core/pinjamanRingkasan.js';
+import {
+  statusPinjaman,
+  type StatusPinjaman,
+} from '../../../core/pinjamanStatus.js';
 import { formatRp } from '../../../utils/format.js';
 import { tanggalLokal } from '../../../utils/tanggal.js';
 
@@ -10,7 +20,38 @@ import { tanggalLokal } from '../../../utils/tanggal.js';
 // memakai satu sumber yang sama; ekspor lama dipertahankan untuk pemanggil.
 export { sisaAngsuran };
 
+// T-PJ12: status pinjaman juga tinggal di core; diekspor ulang di sini agar
+// pemanggil lama (detail/daftar/test) tetap memakai jalur import yang sama.
+export { statusPinjaman };
+export type { StatusPinjaman };
+
 export type BarisJadwal = BarisJadwalAngsuran;
+
+/** T-PJ14: akun bunga default yang ditawarkan form pinjaman. */
+export const AKUN_BUNGA_PINJAMAN_UI = AKUN_BUNGA_PINJAMAN;
+
+/** T-PJ14: akun denda 5050 yang harus dikeluarkan dari pilihan akun bunga. */
+export const AKUN_DENDA_PINJAMAN_UI = AKUN_DENDA_PINJAMAN;
+
+/**
+ * T-PJ14: 5050 BIAYA LAIN-LAIN dipakai untuk denda pinjaman, jadi tidak boleh
+ * ditawarkan sebagai akun bunga. Bila akun ini satu-satunya BEBAN aktif, daftar
+ * menjadi kosong dan form wajib meminta operator memilih/menambah akun lain.
+ */
+export const PESAN_AKUN_BUNGA_DENDA_UI =
+  `Akun ${AKUN_DENDA_PINJAMAN} BIAYA LAIN-LAIN dipakai untuk denda pinjaman ` +
+  `dan tidak dapat dipilih sebagai akun bunga. Pilih akun bunga lain, mis. ` +
+  `${AKUN_BUNGA_PINJAMAN} BEBAN BUNGA PINJAMAN.`;
+
+/** Daftar akun bunga form: BEBAN aktif, tanpa 5050 (akun denda). */
+export function daftarAkunBunga(coa: readonly Coa[]): Coa[] {
+  return coa.filter(
+    (c) =>
+      c.tipe === 'BEBAN' &&
+      c.aktif !== false &&
+      c.kode !== AKUN_DENDA_PINJAMAN,
+  );
+}
 
 export function barisBaru(ke: number, tanggal = ''): BarisJadwal {
   return { ke, jatuh_tempo: tanggal, pokok: 0, bunga: 0, catatan: '' };
@@ -110,6 +151,8 @@ export function alasanLangkahData(f: {
   if (f.mode === 'PENCAIRAN' && !f.akunKas)
     return 'Akun kas penerima pinjaman wajib dipilih.';
   if (!f.akunBunga) return 'Akun bunga pinjaman wajib dipilih.';
+  if (f.akunBunga === AKUN_DENDA_PINJAMAN)
+    return PESAN_AKUN_BUNGA_DENDA_UI;
   if (
     tenorTeks !== '' &&
     (!Number.isSafeInteger(tenorAngka) || tenorAngka <= 0)
@@ -163,23 +206,246 @@ export function pinjamanDibatalkan(p: Pinjaman): boolean {
   return p.status === 'DIBATALKAN';
 }
 
-/** UI-PJ07 — filter status daftar pinjaman. */
-export type FilterStatusPinjaman = 'aktif' | 'semua' | 'dibatalkan';
+// ---------------------------------------------------------------------------
+// T-PJ08 — koreksi rencana jadwal sisa setelah ada pembayaran
+// ---------------------------------------------------------------------------
+
+/**
+ * Baris terkunci: punya minimal satu baris `pinjaman_bayar`, termasuk yang
+ * sudah dibatalkan. FK `pinjaman_bayar.angsuran_id` tidak memakai cascade,
+ * sehingga baris seperti ini tidak boleh dihapus/diganti.
+ */
+export function idBarisTerkunci(
+  pinjaman: Pinjaman,
+  pembayaran: PinjamanBayar[] | undefined,
+): Set<number> {
+  const idJadwal = new Set((pinjaman.angsuran ?? []).map((a) => a.id));
+  const hasil = new Set<number>();
+  for (const p of pembayaran ?? []) {
+    if (p.angsuran_id !== null && idJadwal.has(p.angsuran_id))
+      hasil.add(p.angsuran_id);
+  }
+  return hasil;
+}
+
+/**
+ * Sisa pokok yang boleh dibagi ulang ke baris baru: outstanding dikurangi sisa
+ * pokok seluruh baris terkunci. Bunga rencana tidak memengaruhi angka ini.
+ */
+export function hitungSisaKoreksi(
+  pinjaman: Pinjaman,
+  pembayaran: PinjamanBayar[] | undefined,
+): { sisa: number; terkunci: PinjamanAngsuran[] } {
+  const kunci = idBarisTerkunci(pinjaman, pembayaran);
+  const terkunci = (pinjaman.angsuran ?? []).filter((a) => kunci.has(a.id));
+  const totalTerkunci = terkunci.reduce(
+    (s, a) => s + sisaAngsuran(a).sisaPokok,
+    0,
+  );
+  return {
+    sisa: Math.max(0, (pinjaman.outstanding ?? 0) - totalTerkunci),
+    terkunci,
+  };
+}
+
+/** Jatuh tempo pertama minimal: hari ini atau jatuh tempo terakhir baris terkunci. */
+export function tanggalMinimalKoreksi(
+  pinjaman: Pinjaman,
+  pembayaran: PinjamanBayar[] | undefined,
+): string {
+  const { terkunci } = hitungSisaKoreksi(pinjaman, pembayaran);
+  const akhirTerkunci = terkunci.reduce(
+    (maks, a) => (a.jatuh_tempo > maks ? a.jatuh_tempo : maks),
+    '',
+  );
+  const hariIni = tanggalLokal();
+  return akhirTerkunci > hariIni ? akhirTerkunci : hariIni;
+}
+
+/**
+ * Kelayakan tombol **Koreksi jadwal sisa**. Syaratnya:
+ * - pinjaman aktif dan outstanding masih > 0;
+ * - detail pembayaran sudah termuat (agar status terkunci dapat dipastikan);
+ * - tidak ada pembayaran aktif tanpa `angsuran_id` (alokasi sisa ambigu);
+ * - ada baris dapat diganti, dan semuanya berada di akhir setelah baris
+ *   terkunci (tidak ada lubang di tengah);
+ * - sisa setelah baris terkunci masih > 0.
+ */
+export function bolehKoreksiJadwalSisa(
+  pinjaman: Pinjaman,
+  pembayaran: PinjamanBayar[] | undefined,
+): boolean {
+  if (pinjamanDibatalkan(pinjaman)) return false;
+  if (pembayaran === undefined) return false;
+  if ((pinjaman.outstanding ?? 0) <= 0) return false;
+  if (pembayaran.some((p) => !p.dibatalkan && p.angsuran_id === null))
+    return false;
+
+  const jadwal = pinjaman.angsuran ?? [];
+  if (jadwal.length === 0) return false;
+  const kunci = idBarisTerkunci(pinjaman, pembayaran);
+  const dapatDiganti = jadwal.filter((a) => !kunci.has(a.id));
+  if (dapatDiganti.length === 0) return false;
+
+  const keTerkunciTerakhir = jadwal
+    .filter((a) => kunci.has(a.id))
+    .reduce((maks, a) => Math.max(maks, a.ke), 0);
+  if (dapatDiganti.some((a) => a.ke < keTerkunciTerakhir)) return false;
+
+  return hitungSisaKoreksi(pinjaman, pembayaran).sisa > 0;
+}
+
+/**
+ * T-PJ11 — kelayakan tombol **Koreksi header**.
+ *
+ * Hanya untuk pinjaman BERJALAN (tanpa jurnal pencairan) yang masih AKTIF dan
+ * detail pembayarannya sudah termuat. Pembayaran aktif tanpa `angsuran_id`
+ * membuat alokasi header tidak dapat dipastikan, jadi tombol tidak ditampilkan;
+ * backend tetap menolaknya sebagai jaring pengaman.
+ */
+export function bolehKoreksiHeaderPinjaman(
+  pinjaman: Pinjaman,
+  pembayaran: PinjamanBayar[] | undefined,
+): boolean {
+  if (pinjamanDibatalkan(pinjaman)) return false;
+  if (pinjaman.jurnal_pencairan_id) return false;
+  if (pembayaran === undefined) return false;
+  if (pembayaran.some((p) => !p.dibatalkan && p.angsuran_id === null))
+    return false;
+  return true;
+}
+
+/**
+ * Generator bantuan tabel koreksi: bagi sisa pokok rata ke Rupiah penuh, sisa
+ * pembulatan di baris terakhir. Jatuh tempo baris pertama = tanggal yang
+ * dipilih operator (bukan `tanggal_mulai` pinjaman), lalu maju satu bulan per
+ * baris. `ke` dimulai setelah baris terkunci terakhir.
+ */
+export function buatJadwalKoreksiOtomatis(opsi: {
+  sisa: number;
+  tenor: number;
+  /** Tanggal jatuh tempo baris pertama; wajib valid dan sudah ≥ hari ini. */
+  jatuhTempoPertama: string;
+  bunga?: number;
+  /** Nomor `ke` terakhir baris terkunci; baris baru mulai dari sini + 1. */
+  keAwal?: number;
+}): BarisJadwal[] {
+  const { sisa, tenor } = opsi;
+  const bunga = opsi.bunga ?? 0;
+  const keAwal = opsi.keAwal ?? 0;
+  if (!Number.isSafeInteger(sisa) || sisa <= 0)
+    throw new RangeError('Sisa pokok koreksi harus bilangan bulat lebih dari 0.');
+  if (!Number.isSafeInteger(tenor) || tenor <= 0)
+    throw new RangeError('Tenor koreksi harus bilangan bulat lebih dari 0 bulan.');
+  if (tenor > TENOR_MAKS_GENERATOR)
+    throw new RangeError(PESAN_TENOR_MELAMPAUI_BATAS);
+  if (!Number.isSafeInteger(bunga) || bunga < 0)
+    throw new RangeError('Bunga rencana harus bilangan bulat ≥ 0.');
+  if (!tanggalKalenderValid(opsi.jatuhTempoPertama))
+    throw new RangeError('Jatuh tempo pertama tidak valid (YYYY-MM-DD).');
+
+  const pokokBaris = Math.floor(sisa / tenor / 100) * 100;
+  if (pokokBaris === 0)
+    throw new RangeError(
+      `Pokok terlalu kecil untuk tenor ${tenor} bulan; minimal pokok per bulan ` +
+        'Rp 1. Kecilkan tenor atau besarkan sisa pokok.',
+    );
+  return Array.from({ length: tenor }, (_, i) => {
+    const ke = keAwal + i + 1;
+    return {
+      ke,
+      jatuh_tempo: tambahBulanUtc(opsi.jatuhTempoPertama, i),
+      pokok: i === tenor - 1 ? sisa - pokokBaris * (tenor - 1) : pokokBaris,
+      bunga,
+      catatan: '',
+    };
+  });
+}
+
+/**
+ * Validasi tabel koreksi sebelum simpan. Pesan pertama yang gagal dikembalikan
+ * sebagai string agar bisa ditampilkan dekat tombol simpan; `null` = valid.
+ */
+export function validasiJadwalKoreksi(f: {
+  jadwal: BarisJadwal[];
+  /** Sisa pokok yang harus habis dibagi ke seluruh baris. */
+  sisa: number;
+  /** Nomor `ke` terakhir baris terkunci; baris baru wajib di atasnya. */
+  keAwal: number;
+  /** Tanggal minimal baris pertama (hari ini atau jatuh tempo terkunci). */
+  tanggalMinimal: string;
+}): string | null {
+  if (f.jadwal.length === 0) return 'Minimal satu baris jadwal pengganti.';
+  if (f.jadwal.length > TENOR_MAKS_GENERATOR)
+    return `Jadwal koreksi maksimal ${TENOR_MAKS_GENERATOR} baris.`;
+
+  let tanggalSebelumnya = '';
+  for (let i = 0; i < f.jadwal.length; i += 1) {
+    const row = f.jadwal[i];
+    const label = `Baris ${i + 1}`;
+    if (!Number.isSafeInteger(row.ke) || row.ke <= f.keAwal)
+      return `${label}: nomor ke harus bilangan bulat lebih dari ${f.keAwal}.`;
+    if (i > 0 && row.ke <= f.jadwal[i - 1].ke)
+      return `${label}: nomor ke harus naik dan tidak boleh ganda.`;
+    if (!tanggalKalenderValid(row.jatuh_tempo))
+      return `${label}: tanggal jatuh tempo belum diisi atau tidak valid.`;
+    if (i === 0 && row.jatuh_tempo < f.tanggalMinimal)
+      return (
+        `${label}: tanggal jatuh tempo minimal ${f.tanggalMinimal} ` +
+        '(tidak boleh sebelum hari ini atau jatuh tempo baris terkunci).'
+      );
+    if (tanggalSebelumnya && row.jatuh_tempo < tanggalSebelumnya)
+      return `${label}: tanggal jatuh tempo tidak boleh mundur dari baris sebelumnya.`;
+    tanggalSebelumnya = row.jatuh_tempo;
+    if (!Number.isSafeInteger(row.pokok) || row.pokok < 0)
+      return `${label}: pokok harus bilangan bulat ≥ 0.`;
+    if (!Number.isSafeInteger(row.bunga) || row.bunga < 0)
+      return `${label}: bunga harus bilangan bulat ≥ 0.`;
+    if (row.pokok === 0 && row.bunga === 0)
+      return `${label}: pokok dan bunga tidak boleh sama-sama 0.`;
+  }
+
+  const total = f.jadwal.reduce((s, r) => s + r.pokok, 0);
+  if (total !== f.sisa)
+    return (
+      `Total pokok jadwal (${formatRp(total)}) harus sama dengan sisa pokok ` +
+      `setelah baris terkunci (${formatRp(f.sisa)}).`
+    );
+  return null;
+}
+
+/**
+ * T-PJ17: jumlah baris total setelah koreksi jadwal = baris terkunci + baris
+ * pengganti. Jangan memakai nomor `ke` terakhir baris terkunci: nomor `ke`
+ * pada data lama bisa tidak kontigu, sehingga `max(ke) + jumlah baris baru`
+ * melebih-lebihkan jumlah baris yang benar-benar tersimpan.
+ */
+export function jumlahBarisKoreksi(
+  terkunci: readonly PinjamanAngsuran[],
+  jadwal: readonly BarisJadwal[],
+): number {
+  return terkunci.length + jadwal.length;
+}
+
+/** UI-PJ07 — filter status daftar pinjaman (T-PJ12: tambah Lunas). */
+export type FilterStatusPinjaman = 'aktif' | 'lunas' | 'semua' | 'dibatalkan';
 
 export const PILIHAN_FILTER_PINJAMAN: readonly {
   id: FilterStatusPinjaman;
   label: string;
 }[] = [
   { id: 'aktif', label: 'Aktif' },
+  { id: 'lunas', label: 'Lunas' },
   { id: 'semua', label: 'Semua' },
   { id: 'dibatalkan', label: 'Dibatalkan' },
 ];
 
 /**
  * UI-PJ07 — logika murni filter daftar: status + pencarian kreditur.
- * "Aktif" berarti belum dibatalkan (pinjaman lunas tetap tampil sampai
- * operator memilih filter lain); pencarian tidak membedakan huruf besar/kecil
- * dan mengabaikan spasi tepi.
+ * T-PJ12: setiap pilihan memakai definisi `statusPinjaman` yang sama dengan
+ * badge detail, sehingga "Aktif" tidak lagi memuat pinjaman Lunas dan
+ * pinjaman pokok-lunas-bunga-belum tetap tampil sebagai Aktif. Pencarian tidak
+ * membedakan huruf besar/kecil dan mengabaikan spasi tepi.
  */
 export function filterDaftarPinjaman(
   list: Pinjaman[],
@@ -188,19 +454,23 @@ export function filterDaftarPinjaman(
 ): Pinjaman[] {
   const kueri = cari.trim().toLowerCase();
   return list.filter((p) => {
-    if (filter === 'aktif' && pinjamanDibatalkan(p)) return false;
-    if (filter === 'dibatalkan' && !pinjamanDibatalkan(p)) return false;
+    const status = statusPinjaman(p).status;
+    if (filter === 'aktif' && status !== 'Aktif') return false;
+    if (filter === 'lunas' && status !== 'Lunas') return false;
+    if (filter === 'dibatalkan' && status !== 'Dibatalkan') return false;
     if (!kueri) return true;
     return p.kreditur.toLowerCase().includes(kueri);
   });
 }
 
 /** UI-PJ07 — status yang dibaca operator di header detail. */
-export type StatusPinjamanTampil = 'Aktif' | 'Dibatalkan' | 'Lunas';
+export type StatusPinjamanTampil = StatusPinjaman;
+
+/** T-PJ12: label tunggal untuk pinjaman yang pokoknya lunas, bunga belum. */
+export const ANOTASI_POKOK_LUNAS_BUNGA_BELUM = 'Pokok lunas, bunga belum';
 
 export function statusPinjamanTampil(p: Pinjaman): StatusPinjamanTampil {
-  if (pinjamanDibatalkan(p)) return 'Dibatalkan';
-  return (p.outstanding ?? p.sisa_pokok_awal) === 0 ? 'Lunas' : 'Aktif';
+  return statusPinjaman(p).status;
 }
 
 /** Label status angsuran untuk operator; enum mentah tidak ditampilkan. */

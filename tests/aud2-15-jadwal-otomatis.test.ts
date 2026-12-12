@@ -340,7 +340,7 @@ describe('UI-A25 — batas dan konfirmasi generator jadwal', () => {
     );
     expect(ui).toContain('lanjutSetelahKonfirmasiJadwalBesar');
     expect(ui).toContain(
-      'Jadwal ${n} baris berhasil diisi. Periksa tanggal dan bunga sebelum menyimpan.',
+      'Jadwal ${n} baris berhasil diisi.\\nPeriksa tanggal dan bunga sebelum menyimpan.',
     );
   });
 });

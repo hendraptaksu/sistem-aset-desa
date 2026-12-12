@@ -45,10 +45,10 @@ describe('T2.7 — pesan restore di layar kunci', () => {
 
   it('pesanRestoreSukses menyebut pemulihan berhasil dan cadangan otomatis', () => {
     expect(pesanRestoreSukses('db')).toBe(
-      'Pulihkan berhasil. Data lama sudah dicadangkan otomatis. Aplikasi dikunci ulang; masukkan PIN untuk melanjutkan.',
+      'Pulihkan berhasil.\nData lama sudah dicadangkan otomatis. Aplikasi dikunci ulang; masukkan PIN untuk melanjutkan.',
     );
     expect(pesanRestoreSukses('lengkap')).toBe(
-      'Pulihkan lengkap berhasil. Data lama sudah dicadangkan otomatis. Aplikasi dikunci ulang; masukkan PIN untuk melanjutkan.',
+      'Pulihkan lengkap berhasil.\nData lama sudah dicadangkan otomatis. Aplikasi dikunci ulang; masukkan PIN untuk melanjutkan.',
     );
   });
 });

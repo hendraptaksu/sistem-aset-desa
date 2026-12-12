@@ -37,9 +37,12 @@ const DOKUMEN_KANONIK = [
   'debugging.md',
   'template-cetak.md',
   'rilis.md',
+  'audit-pinjaman-2026-12-11.md',
   'tiket-audit-ui-2026-11.md',
   'tiket-pinjaman-2026-12.md',
   'tiket-pinjaman-ia-2026-12.md',
+  'tiket-pinjaman-perbaikan-2026-12.md',
+  'tiket-piutang-2026-12.md',
 ] as const;
 
 const DOKUMEN_PENGGUNA = [README, PENGGUNA, PEMERIKSAAN, PORTABLE, SKEMA, PRINSIP];
@@ -264,6 +267,31 @@ describe('modul yang sudah dihapus', () => {
       expect(dokumen).not.toMatch(/master\s+pihak/i);
       expect(dokumen).not.toMatch(/Piutang\s*(&|\/)\s*Hutang/i);
     }
+  });
+});
+
+describe('T-PT07 — narasi 1050 dan audit alasan konsisten', () => {
+  const FORM = bacaRoot('src/renderer/components/TransaksiForm.tsx');
+  const TAB = bacaRoot('src/renderer/components/TransaksiTab.tsx');
+
+  it('panduan pemeriksaan tidak menyiratkan saldo akun 1050 ada di Arus Kas', () => {
+    expect(PEMERIKSAAN).toMatch(
+      /Arus Kas[^\n]*tidak menampilkan saldo akun `1050`/i,
+    );
+    expect(PEMERIKSAAN).toMatch(/transaksi pelunasan/i);
+    expect(PEMERIKSAAN).not.toMatch(
+      /Saldo `1050` muncul di Buku\s+Besar\/Neraca\/Arus Kas/i,
+    );
+  });
+
+  it('panduan pengguna dan teks UI memakai narasi kas sudah diterima tetapi belum disetor', () => {
+    for (const dokumen of [PENGGUNA, FORM]) {
+      expect(dokumen).toMatch(/sudah diterima petugas tetapi belum disetor/i);
+    }
+    expect(FORM).not.toContain('uangnya belum diterima');
+    // D1: label menu tetap Catat Piutang.
+    expect(FORM).toContain("judul: 'Catat Piutang'");
+    expect(TAB).toContain("label: 'Catat Piutang'");
   });
 });
 

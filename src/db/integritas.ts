@@ -34,6 +34,26 @@
 // outstanding pinjaman 0 tetapi masih ada angsuran BELUM/SEBAGIAN (hanya
 // mungkin lewat pembayaran pelunasan tanpa `angsuran_id` dari pustaka/SQL).
 // Kondisi aneh tetapi tidak merusak GL, jadi temuannya non-blok.
+// T-PJ09 menambahkan temuan `PINJAMAN_HAPUS_SALDO_AWAL_BELUM_DIKOREKSI`:
+// audit `PINJAMAN-HAPUS` menyimpan pinjaman berjalan yang sisa pokoknya masih
+// tercermin di Saldo Awal/GL 2050. Hard delete tidak mengoreksi 2050, jadi
+// kelebihan 2050 setelah hapus harus diperiksa. Temuan ini non-blok karena
+// kelebihan 2050 juga bisa berasal dari utang non-LPD yang sah.
+// T-PT06 menambahkan temuan `SALDO_PIUTANG_NEGATIF`: saldo 1050 (piutang / kas
+// belum disetor) negatif berarti setoran melebihi piutang yang dicatat. Temuan
+// ini non-blok agar tutup buku tidak terkunci oleh koreksi yang masih dibenahi.
+// T-PJ15 menambahkan temuan `PINJAMAN_PERIODE_TERTUTUP_OVERRIDE`: audit override
+// subledger pinjaman di tahun tertutup diringkas per tahun agar pemeriksa bisa
+// menelusuri perubahan laporan pinjaman setelah kunci periode. Temuan ini
+// non-blok karena override memang diizinkan dengan alasan + audit.
+// T-PJ14 menambahkan temuan `PINJAMAN_AKUN_BUNGA_DENDA`: pinjaman lama yang
+// memakai 5050 BIAYA LAIN-LAIN sebagai akun bunga bertabrakan dengan akun denda,
+// sehingga denda dapat terhitung sebagai bunga. Data tidak diubah otomatis;
+// operator mengganti akun lewat koreksi header. Temuan ini non-blok.
+// T-PJ16 menambahkan temuan `PINJAMAN_JADWAL_TIDAK_SESUAI`: total pokok jadwal
+// tidak sama dengan sisa pokok awal, tenor tidak sama dengan jumlah baris, atau
+// pinjaman aktif tidak punya baris jadwal. Jadwal adalah rencana, bukan GL,
+// sehingga temuannya non-blok; perbaikan lewat Koreksi jadwal.
 // T-A07 memeriksa konsistensi LAPORAN dan penunjuk pembukaan, bukan hanya
 // per-jurnal:
 // - Neraca dan Neraca Saldo (mode kumulatif & tahun) dihitung dengan mesin
@@ -46,7 +66,14 @@
 import type Database from 'better-sqlite3';
 import { JENIS_JURNAL, tanggalKalenderValid } from '../core/posting.js';
 import { neraca, neracaSaldo, neracaSaldoPeriode } from '../core/reports.js';
-import { AKUN_PANJAR, POSISI_NORMAL, type CoaTipe } from './coa.js';
+import {
+  AKUN_BUNGA_PINJAMAN,
+  AKUN_DENDA_PINJAMAN,
+  AKUN_PANJAR,
+  AKUN_PIUTANG,
+  POSISI_NORMAL,
+  type CoaTipe,
+} from './coa.js';
 import { formatRp } from '../utils/format.js';
 import { tanggalLokal } from '../utils/tanggal.js';
 import { listBarisJurnal } from './laporan.js';
@@ -111,13 +138,18 @@ export type KodeTemuan =
   | 'REKONSILIASI_PANJAR_GL_SELISIH'
   | 'REKONSILIASI_PINJAMAN_SELISIH'
   | 'PINJAMAN_OUTSTANDING_NOL_ANGSURAN_BELUM_LUNAS'
+  | 'PINJAMAN_HAPUS_SALDO_AWAL_BELUM_DIKOREKSI'
+  | 'PINJAMAN_PERIODE_TERTUTUP_OVERRIDE'
+  | 'PINJAMAN_AKUN_BUNGA_DENDA'
+  | 'PINJAMAN_JADWAL_TIDAK_SESUAI'
   | 'SNAPSHOT_TUTUP_BERUBAH'
   | 'NERACA_TIDAK_SEIMBANG'
   | 'NERACA_SALDO_SELISIH'
   | 'CUTOVER_TIDAK_KONSISTEN'
   | 'PEMBUKAAN_AKTIF_HILANG'
   | 'LABA_RUGI_SEBELUM_CUTOVER'
-  | 'SALDO_AWAL_MEMUAT_LABA_RUGI';
+  | 'SALDO_AWAL_MEMUAT_LABA_RUGI'
+  | 'SALDO_PIUTANG_NEGATIF';
 
 /** Satu temuan integritas; `detail` berisi data mentah untuk diagnosis. */
 export type Temuan = {
@@ -376,6 +408,17 @@ type SaldoAwalMemuatLabaRugi = {
   akun: { akun_kode: string; tipe: string; debit: number; kredit: number }[];
 };
 
+type PinjamanJadwalTidakSesuai = {
+  pinjaman_id: string;
+  kreditur: string;
+  sisa_pokok_awal: number;
+  total_pokok_jadwal: number;
+  tenor_bulan: number | null;
+  jumlah_baris: number;
+  dibatalkan: boolean;
+  alasan: string[];
+};
+
 const DAFTAR_TIPE = Object.keys(POSISI_NORMAL) as CoaTipe[];
 const TIPE_DIKENAL = new Set<string>(DAFTAR_TIPE);
 
@@ -555,7 +598,9 @@ function petaSisiJurnal(
  * 24. T-A07: jurnal pembukaan memuat PENDAPATAN/BEBAN
  *     (`SALDO_AWAL_MEMUAT_LABA_RUGI`);
  * 25. T-A06: snapshot tutup buku berbeda dari data live
- *     (`SNAPSHOT_TUTUP_BERUBAH`, temuan kontrol, tidak memblokir TUTUP-ULANG).
+ *     (`SNAPSHOT_TUTUP_BERUBAH`, temuan kontrol, tidak memblokir TUTUP-ULANG);
+ * 26. T-PT06: saldo 1050 seluruh jurnal negatif (`SALDO_PIUTANG_NEGATIF`,
+ *     temuan kontrol non-blok).
  *
  * Pemeriksaan panjar dan pinjaman dilewati dengan aman bila tabel/kolom belum
  * ada (backup v2/v3, atau backup lama sebelum tabel pinjaman v20). Pemeriksaan
@@ -1523,6 +1568,35 @@ export function auditIntegritas(db: Database.Database): HasilAuditIntegritas {
     }
   }
 
+  // T-PT06: saldo 1050 (piutang / kas belum disetor) dihitung dari seluruh
+  // baris jurnal, termasuk SALDO_AWAL dan reversal. Saldo negatif berarti
+  // setoran/pelunasan melebihi piutang yang dicatat — mis. koreksi Catat Piutang
+  // ke bawah atau pelunasan ganda. Temuan ini KONTROL: read-only dan non-blok,
+  // agar tutup buku tidak terkunci saat data masih dibenahi (lihat
+  // TEMUAN_KONTROL_NON_BLOK di db/tutup.ts).
+  const saldoPiutang = Number(
+    (
+      db
+        .prepare(
+          `SELECT COALESCE(SUM(debit - kredit), 0) AS saldo
+             FROM jurnal_baris
+            WHERE akun_kode = ?`,
+        )
+        .get(AKUN_PIUTANG) as { saldo: number }
+    ).saldo,
+  );
+  if (saldoPiutang < 0) {
+    temuan.push({
+      kode: 'SALDO_PIUTANG_NEGATIF',
+      pesan:
+        `Saldo akun ${AKUN_PIUTANG} PIUTANG LAIN LAIN negatif ` +
+        `${formatRp(saldoPiutang)}. Saldo negatif berarti setoran/pelunasan ` +
+        'piutang melebihi piutang yang dicatat. Catat piutang lewat menu Catat ' +
+        'Piutang atau koreksi jurnal 1050; audit tidak mengoreksi otomatis.',
+      detail: { akun: AKUN_PIUTANG, saldo: saldoPiutang },
+    });
+  }
+
   // T-A06: bandingkan snapshot yang disahkan saat tutup buku dengan kondisi
   // jurnal sekarang. Temuan ini bersifat KONTROL: read-only, tidak mengubah
   // snapshot, dan pemanggil (tutupBuku) boleh melanjutkan TUTUP-ULANG yang
@@ -1989,6 +2063,289 @@ export function auditIntegritas(db: Database.Database): HasilAuditIntegritas {
           kekurangan_gl: agregatGl.kekurangan,
         },
       });
+    }
+
+    // T-PJ09: hard delete pinjaman BERJALAN tidak mengurangi Saldo Awal/GL
+    // 2050. Bila audit `PINJAMAN-HAPUS` masih meninggalkan kelebihan 2050
+    // minimal sebesar sisa pokok yang dihapus, ingatkan pemeriksa sampai ada
+    // koreksi Saldo Awal atau pinjaman pengganti. Kelebihan 2050 dapat pula
+    // berasal dari utang non-LPD, jadi ini peringatan periksa — bukan vonis.
+    if (tabelAda(db, 'audit_log')) {
+      const auditHapus = db
+        .prepare(
+          `SELECT id, aksi, tanggal, ref_id, data_lama_json
+             FROM audit_log
+            WHERE aksi LIKE 'PINJAMAN-HAPUS %'
+            ORDER BY tanggal, id`,
+        )
+        .all() as {
+        id: string;
+        aksi: string;
+        tanggal: string;
+        ref_id: string;
+        data_lama_json: string;
+      }[];
+      const selisihGl = agregatGl.selisih;
+      for (const audit of auditHapus) {
+        type SnapshotHapusAudit = {
+          sisaPokokAwal?: unknown;
+          pinjaman?: { sisa_pokok_awal?: unknown };
+        };
+        let snapshot: SnapshotHapusAudit;
+        try {
+          snapshot = JSON.parse(audit.data_lama_json) as SnapshotHapusAudit;
+        } catch {
+          // Snapshot audit rusak tidak boleh membuat audit integritas gagal;
+          // temuan snapshot lain tetap dilaporkan oleh pemeriksaan terpisah.
+          continue;
+        }
+        const angka = (v: unknown): number => {
+          const n = Number(v ?? 0);
+          return Number.isFinite(n) ? n : 0;
+        };
+        // Audit lama belum punya field `sisaPokokAwal`; fallback ke snapshot
+        // pinjaman agar data sebelum T-PJ09 tetap terbaca.
+        const sisaPokokAwal =
+          angka(snapshot.sisaPokokAwal) ||
+          angka(snapshot.pinjaman?.sisa_pokok_awal);
+        if (sisaPokokAwal <= 0 || selisihGl < sisaPokokAwal) continue;
+        temuan.push({
+          kode: 'PINJAMAN_HAPUS_SALDO_AWAL_BELUM_DIKOREKSI',
+          pesan:
+            `Audit ${audit.aksi} menghapus pinjaman berjalan dengan sisa ` +
+            `pokok awal ${formatRp(sisaPokokAwal)}. Saldo Awal/GL 2050 tidak ` +
+            `berkurang saat hapus: kredit neto 2050 Buku Besar ` +
+            `${formatRp(agregatGl.gl_2050)} masih melebihi outstanding seluruh ` +
+            `pinjaman ${formatRp(agregatGl.outstanding_pinjaman)} sebesar ` +
+            `${formatRp(selisihGl)}, minimal sebesar nilai yang dihapus. ` +
+            'Kelebihan 2050 juga bisa berasal dari utang non-LPD, jadi ini ' +
+            'peringatan periksa, bukan vonis. Bila pinjaman ini tidak pernah ' +
+            'ada, koreksi lewat Wizard Koreksi Saldo Awal; bila diganti, ' +
+            'catat pinjaman pengganti. Aplikasi tidak mengoreksi otomatis.',
+          detail: {
+            audit_id: audit.id,
+            aksi: audit.aksi,
+            tanggal: audit.tanggal,
+            pinjaman_id: audit.ref_id,
+            sisa_pokok_awal: sisaPokokAwal,
+            gl_2050: agregatGl.gl_2050,
+            outstanding_pinjaman: agregatGl.outstanding_pinjaman,
+            selisih: selisihGl,
+          },
+        });
+      }
+    }
+
+    // T-PJ15: ringkas override koreksi subledger pinjaman di tahun tertutup.
+    // Laporan periode tertutup TIDAK immutable; yang dijamin adalah setiap
+    // perubahan meninggalkan audit. Temuan ini hanya mengingatkan pemeriksa,
+    // bukan memblokir tutup buku.
+    if (tabelAda(db, 'audit_log')) {
+      const auditOverride = db
+        .prepare(
+          `SELECT id, aksi, tanggal, ref_id, alasan, data_lama_json
+             FROM audit_log
+            WHERE aksi LIKE 'PINJAMAN-PERIODE-TERTUTUP %'
+            ORDER BY rowid`,
+        )
+        .all() as {
+        id: string;
+        aksi: string;
+        tanggal: string;
+        ref_id: string;
+        alasan: string;
+        data_lama_json: string;
+      }[];
+      const terakhirPerTahun = new Map<
+        number,
+        {
+          audit_id: string;
+          aksi: string;
+          tanggal: string;
+          pinjaman_id: string;
+          alasan: string;
+          aksi_subledger: string;
+          tanggal_acuan: string;
+          tanggal_mulai: string | null;
+        }
+      >();
+      for (const audit of auditOverride) {
+        type DataOverride = {
+          tahun_acuan?: unknown;
+          aksi?: unknown;
+          tanggal_acuan?: unknown;
+          tanggal_mulai?: unknown;
+        };
+        let data: DataOverride;
+        try {
+          data = JSON.parse(audit.data_lama_json) as DataOverride;
+        } catch {
+          continue;
+        }
+        const tahun = Number(data.tahun_acuan);
+        if (!Number.isInteger(tahun)) continue;
+        terakhirPerTahun.set(tahun, {
+          audit_id: audit.id,
+          aksi: audit.aksi,
+          tanggal: audit.tanggal,
+          pinjaman_id: audit.ref_id,
+          alasan: audit.alasan,
+          aksi_subledger: String(data.aksi ?? ''),
+          tanggal_acuan: String(data.tanggal_acuan ?? ''),
+          tanggal_mulai:
+            data.tanggal_mulai === undefined || data.tanggal_mulai === null
+              ? null
+              : String(data.tanggal_mulai),
+        });
+      }
+      for (const [tahun, terakhir] of terakhirPerTahun) {
+        temuan.push({
+          kode: 'PINJAMAN_PERIODE_TERTUTUP_OVERRIDE',
+          pesan:
+            `Ada override koreksi subledger pinjaman pada tahun ${tahun} ` +
+            `(terakhir ${terakhir.aksi} tanggal ${terakhir.tanggal}, ` +
+            `pinjaman ${terakhir.pinjaman_id}). Jurnal dan GL tidak berubah, ` +
+            'tetapi laporan pinjaman periode tertutup dapat berubah. Baca ' +
+            'audit PINJAMAN-PERIODE-TERTUTUP beserta alasannya; jangan ' +
+            'mengubah tanggal_mulai untuk menyembunyikan koreksi.',
+          detail: terakhir,
+        });
+      }
+    }
+
+    // T-PJ14: akun bunga 5050 BIAYA LAIN-LAIN bertabrakan dengan akun denda
+    // default. `rincianPembayaranDariJurnal` memprioritaskan akun bunga, jadi
+    // debit denda 5050 dapat dihitung sebagai bunga dan membuat angsuran tampak
+    // LUNAS. Data lama TIDAK diubah otomatis karena jurnalnya tetap 5050;
+    // operator diarahkan mengganti akun lewat koreksi header. Temuan non-blok.
+    if (tabelAda(db, 'pinjaman')) {
+      const pinjamanBungaDenda = db
+        .prepare(
+          `SELECT id, kreditur, tanggal_mulai, jurnal_pencairan_id
+             FROM pinjaman
+            WHERE akun_bunga = ?
+            ORDER BY tanggal_mulai, id`,
+        )
+        .all(AKUN_DENDA_PINJAMAN) as {
+        id: string;
+        kreditur: string;
+        tanggal_mulai: string;
+        jurnal_pencairan_id: string | null;
+      }[];
+      for (const p of pinjamanBungaDenda) {
+        temuan.push({
+          kode: 'PINJAMAN_AKUN_BUNGA_DENDA',
+          pesan:
+            `Pinjaman ${p.id} (${p.kreditur}) memakai akun bunga ` +
+            `${AKUN_DENDA_PINJAMAN} BIAYA LAIN-LAIN, akun yang juga dipakai ` +
+            'untuk denda pinjaman. Debit denda dapat terbaca sebagai bunga ' +
+            'sehingga status angsuran bisa tampak LUNAS padahal bunga belum ' +
+            `dibayar. Ganti akun bunga ke ${AKUN_BUNGA_PINJAMAN} BEBAN BUNGA ` +
+            'PINJAMAN lewat Koreksi header pinjaman (audit ' +
+            'PINJAMAN-KOREKSI-HEADER). Aplikasi tidak mengubah data lama ' +
+            'otomatis; pembayaran lama tetap memakai akun lama sehingga ' +
+            'reklasifikasi manual mungkin diperlukan.',
+          detail: {
+            pinjaman_id: p.id,
+            kreditur: p.kreditur,
+            tanggal_mulai: p.tanggal_mulai,
+            akun_bunga: AKUN_DENDA_PINJAMAN,
+            jurnal_pencairan_id: p.jurnal_pencairan_id,
+            saran_akun_bunga: AKUN_BUNGA_PINJAMAN,
+          },
+        });
+      }
+    }
+
+    // T-PJ16: audit konsistensi jadwal pinjaman. Jadwal adalah rencana,
+    // bukan GL; temuan ini non-blok (lihat TEMUAN_KONTROL_NON_BLOK di
+    // db/tutup.ts) tetapi harus ditampilkan agar pemeriksa melihat rencana
+    // yang tidak lagi sama dengan sisa pokok awal. Perbaikan resmi lewat
+    // Koreksi jadwal, bukan SQL.
+    const pinjamanJadwalSiap =
+      tabelAda(db, 'pinjaman_angsuran') &&
+      tabelAda(db, 'jurnal') &&
+      punyaSemuaKolom(kolomTabel(db, 'pinjaman'), [
+        'sisa_pokok_awal',
+        'tenor_bulan',
+        'tanggal_mulai',
+        'jurnal_pencairan_id',
+      ]) &&
+      punyaSemuaKolom(kolomTabel(db, 'pinjaman_angsuran'), [
+        'pinjaman_id',
+        'ke',
+        'pokok',
+      ]);
+    if (pinjamanJadwalSiap) {
+      const jadwalPinjaman = db
+        .prepare(
+          `SELECT p.id AS pinjaman_id, p.kreditur, p.sisa_pokok_awal,
+                  p.tenor_bulan, COUNT(a.id) AS jumlah_baris,
+                  COALESCE(SUM(a.pokok), 0) AS total_pokok_jadwal,
+                  CASE
+                    WHEN p.jurnal_pencairan_id IS NULL THEN 0
+                    WHEN EXISTS (
+                      SELECT 1 FROM jurnal j
+                       WHERE j.reversal_of = p.jurnal_pencairan_id
+                    ) THEN 1
+                    ELSE 0
+                  END AS dibatalkan
+             FROM pinjaman p
+             LEFT JOIN pinjaman_angsuran a ON a.pinjaman_id = p.id
+            GROUP BY p.id
+            ORDER BY p.tanggal_mulai, p.id`,
+        )
+        .all() as {
+        pinjaman_id: string;
+        kreditur: string;
+        sisa_pokok_awal: number;
+        tenor_bulan: number | null;
+        jumlah_baris: number;
+        total_pokok_jadwal: number;
+        dibatalkan: number;
+      }[];
+      for (const p of jadwalPinjaman) {
+        const sisa = Number(p.sisa_pokok_awal);
+        const total = Number(p.total_pokok_jadwal);
+        const jumlahBaris = Number(p.jumlah_baris);
+        const tenor =
+          p.tenor_bulan === null || p.tenor_bulan === undefined
+            ? null
+            : Number(p.tenor_bulan);
+        const dibatalkan = Number(p.dibatalkan) === 1;
+        const alasan: string[] = [];
+        if (total !== sisa)
+          alasan.push(
+            `total pokok jadwal ${formatRp(total)} tidak sama dengan sisa ` +
+              `pokok awal ${formatRp(sisa)}`,
+          );
+        if (tenor !== null && tenor !== jumlahBaris)
+          alasan.push(
+            `tenor ${tenor} bulan tidak sama dengan jumlah baris jadwal ` +
+              `${jumlahBaris}`,
+          );
+        if (!dibatalkan && jumlahBaris === 0)
+          alasan.push('pinjaman aktif belum punya baris jadwal');
+        if (alasan.length === 0) continue;
+        const detail: PinjamanJadwalTidakSesuai = {
+          pinjaman_id: p.pinjaman_id,
+          kreditur: p.kreditur,
+          sisa_pokok_awal: sisa,
+          total_pokok_jadwal: total,
+          tenor_bulan: tenor,
+          jumlah_baris: jumlahBaris,
+          dibatalkan,
+          alasan,
+        };
+        temuan.push({
+          kode: 'PINJAMAN_JADWAL_TIDAK_SESUAI',
+          pesan:
+            `Jadwal pinjaman ${p.pinjaman_id} (${p.kreditur}) tidak sesuai: ` +
+            `${alasan.join('; ')}. Perbaiki lewat Koreksi jadwal; audit tidak ` +
+            'mengubah jadwal atau jurnal secara otomatis.',
+          detail,
+        });
+      }
     }
 
     // T-B09: skema mengizinkan `pinjaman_bayar.angsuran_id` NULL (pelunasan)

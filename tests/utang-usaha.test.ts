@@ -16,6 +16,7 @@ import { reverseJurnal } from '../src/db/reversal.js';
 import { listBarisJurnal } from '../src/db/laporan.js';
 import {
   getJurnal,
+  insertJurnalTervalidasi,
   listJurnal,
   listJurnalBaris,
 } from '../src/db/repository.js';
@@ -436,22 +437,26 @@ describe('DB-33 — tabel legacy pihak sudah dibuang', () => {
   it('akun 1050 lama tetap terbaca di laporan (tanpa form input piutang)', () => {
     const db = dbDenganKas();
     try {
-      const piutang = postingJurnal(db, {
-        header: {
+      // T-PT05: bentuk PIUTANG D 1050 / K kas sudah ditolak jalur posting baru.
+      // Fixture ini sengaja memakai jalur data lama (`insertJurnalTervalidasi`)
+      // agar makna test laporan tidak berubah: 1050 lama tetap terbaca OPERASI.
+      const piutang = insertJurnalTervalidasi(
+        db,
+        {
           id: 'j-piutang-lama',
           tanggal: '2026-02-01',
           keterangan: 'Piutang lama',
           jenis: 'PIUTANG',
         },
-        baris: [D(AKUN_PIUTANG, RP(250_000)), K('1001', RP(250_000))],
-      });
-      expect(piutang.tersimpan, piutang.errors.join(' ')).toBe(true);
+        [D(AKUN_PIUTANG, RP(250_000)), K('1001', RP(250_000))],
+      );
+      expect(piutang.id).toBe('j-piutang-lama');
 
       const baris = listBarisJurnal(db);
       expect(saldoAkun(baris, AKUN_PIUTANG)).toBe(RP(250_000));
       expect(
         arusKas(baris).rows.find((r) => r.jurnal_id === 'j-piutang-lama')?.kelompok,
-      ).toBe('INVESTASI');
+      ).toBe('OPERASI');
       expect(neraca(baris, '2026-12-31').balance).toBe(true);
     } finally {
       db.close();

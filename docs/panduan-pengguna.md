@@ -1,6 +1,6 @@
 # Panduan Pengguna — Keuangan Pura Dalem Puri
 
-**Versi aplikasi:** 2.1.0  
+**Versi aplikasi:** 2.2.0  
 **Tanggal dokumen:** 2026-11-09  
 **Untuk:** operator harian (pengurus/bendahara) dan akuntan pendamping
 
@@ -222,6 +222,14 @@ Pinjaman LPD dipisahkan dari **rencana** dan **realisasi**:
   **BELUM**, **SEBAGIAN**, atau **LUNAS**. Angsuran yang dibayar sebagian dapat
   dilanjutkan; status **LUNAS** berarti seluruh sisa pokok dan bunga jadwal
   sudah dibayar.
+- **Status pinjaman** mengikuti seluruh angsuran, bukan hanya pokok.
+  **Aktif** berarti masih ada kewajiban pokok atau bunga; **Lunas** hanya bila
+  sisa pokok sudah 0 **dan** semua angsuran berstatus LUNAS (atau pinjaman tidak
+  punya baris jadwal); **Dibatalkan** berarti pencairannya sudah dibatalkan.
+  Bila pokok sudah lunas tetapi bunga belum, status tetap **Aktif** dan diberi
+  anotasi **Pokok lunas, bunga belum** — jangan hentikan pembayaran bunga hanya
+  karena sisa pokok 0. Pinjaman seperti ini juga tetap muncul di **Perlu
+  dibayar** dan peringatan jatuh tempo dashboard.
 - Jika pinjaman **sudah berjalan** sebelum aplikasi dipakai, isi sisa pokok
   dan jadwalnya tanpa membuat jurnal pencairan baru. Sisa pokok itu harus sudah
   masuk sebagai **kredit 2050 di Saldo Awal**. Membuat jurnal pencairan baru
@@ -239,11 +247,17 @@ halaman, di sub-tab mana pun.
   jumlah angsuran jatuh tempo bulan ini/terlewat; tabel **Perlu dibayar**
   dengan tombol **Bayar** per angsuran; serta tabel pinjaman aktif dengan
   tombol **Detail**. Ada juga CTA **Catat Pinjaman Baru** dan tautan
-  **Periksa rekonsiliasi**.
+  **Periksa rekonsiliasi**. **Perlu dibayar** memakai status angsuran: baris
+  yang masih punya sisa pokok atau bunga tetap tampil walau sisa pokok
+  pinjamannya sudah 0. **Pinjaman aktif** berarti masih punya kewajiban;
+  pinjaman **Lunas** tidak dihitung di KPI maupun tabel ini.
 - **Daftar** — tabel seluruh pinjaman beserta sisa pokok dan sumber jurnal.
-  Gunakan filter status **Aktif** (default), **Semua**, atau **Dibatalkan**
-  dan kolom pencarian kreditur. Tombol **Buka detail** membuka rincian
-  pinjaman; tombol **Kartu utang** langsung membuka laporan pinjaman itu.
+  Gunakan filter status **Aktif** (default), **Lunas**, **Semua**, atau
+  **Dibatalkan** dan kolom pencarian kreditur. **Aktif** berarti pinjaman yang
+  masih punya kewajiban (termasuk pokok lunas tetapi bunga belum); pinjaman
+  **Lunas** hanya muncul pada filter **Lunas** atau **Semua**. Tombol **Buka
+  detail** membuka rincian pinjaman; tombol **Kartu utang** langsung membuka
+  laporan pinjaman itu.
 - **Laporan** — **Kartu Utang / Mutasi Bulanan**, tabel **Jadwal vs
   Realisasi**, dan tombol cetak/PDF. Bagian ini tidak dihitung ulang saat
   sub-tab lain aktif.
@@ -260,6 +274,13 @@ menghapus isian yang sudah diketik.
    berjalan**, lalu isi tanggal, kreditur/LPD, pokok atau sisa pokok, akun
    kas/bank, akun bunga (default `5063 BEBAN BUNGA PINJAMAN`), tenor, catatan,
    dan no. bukti bila perlu.
+   - **Akun bunga wajib 5063 (atau BEBAN lain yang aktif), bukan 5050.**
+     `5050 BIAYA LAIN-LAIN` dipakai untuk komponen **denda** pembayaran
+     pinjaman. Bila 5050 dipilih sebagai akun bunga, denda dapat terbaca
+     sebagai bunga sehingga angsuran tampak lunas padahal bunga belum dibayar.
+     Form dan server menolak 5050. Data lama yang sudah memakai 5050 tidak
+     diubah otomatis; ganti akunnya lewat **Koreksi header pinjaman** (lihat
+     panduan pemeriksaan).
    - **Pencairan baru** — saat disimpan, sistem membuat jurnal seimbang
      **D akun kas penerima / K 2050 HUTANG LAIN-LAIN** dengan keterangan yang
      memuat nama kreditur, lalu menyimpan pinjaman + jadwal secara atomik.
@@ -284,17 +305,20 @@ ditandai **Saldo awal** dan tidak memiliki jurnal pencairan.
 
 #### Melihat daftar dan detail pinjaman
 
-1. Buka sub-tab **Daftar**. Filter status **Aktif** menyembunyikan pinjaman
-   yang dibatalkan; pilih **Semua** atau **Dibatalkan** untuk menampilkannya.
-   Kolom **Cari kreditur** menyaring daftar berdasarkan nama.
+1. Buka sub-tab **Daftar**. Filter status **Aktif** (default) menampilkan
+   pinjaman yang masih punya kewajiban dan menyembunyikan yang **Lunas** atau
+   **Dibatalkan**; pilih **Lunas**, **Semua**, atau **Dibatalkan** untuk
+   menampilkannya. Kolom **Cari kreditur** menyaring daftar berdasarkan nama.
 2. Klik **Buka detail** pada baris pinjaman. Jadwal, riwayat pembayaran, dan
    tindakan pinjaman tidak lagi terbuka sebagai baris yang memanjang; halaman
    detail menggantikan daftar.
-3. Halaman detail memuat kreditur, status (aktif/dibatalkan/lunas), tanggal
+3. Halaman detail memuat kreditur, status (aktif/lunas/dibatalkan), tanggal
    mulai, pokok awal/sisa, sumber jurnal, **Jadwal angsuran** beserta
    status/sisa per baris, **Riwayat pembayaran**, serta tindakan **Bayar
-   Angsuran**, **Batalkan catatan pencairan**, **Hapus pinjaman berjalan**, dan
-   **Batalkan catatan pembayaran** sesuai kondisinya.
+   Angsuran**, **Koreksi jadwal sisa**, **Batalkan catatan pencairan**,
+   **Hapus pinjaman berjalan**, dan **Batalkan catatan pembayaran** sesuai
+   kondisinya. Pinjaman dengan pokok lunas tetapi bunga belum tetap berstatus
+   **Aktif** dan menampilkan anotasi **Pokok lunas, bunga belum**.
 4. Klik **← Daftar Pinjaman** untuk kembali. Filter dan posisi gulir daftar
    dipertahankan. Tautan **Lihat kartu utang pinjaman ini** memindahkan ke
    sub-tab **Laporan** dengan pinjaman tersebut terpilih.
@@ -341,6 +365,137 @@ dibatalkan, masukkan kembali pembayaran yang benar melalui **Bayar Angsuran**.
 > ada pembayaran aktif yang terkait. Pinjaman **Sudah berjalan** tidak memiliki
 > jurnal pencairan baru untuk dibatalkan.
 
+#### Menghapus pinjaman berjalan (salah ketik input)
+
+Tombol **Hapus pinjaman berjalan** hanya untuk membetulkan salah ketik saat
+mencatat pinjaman mode **Sudah berjalan** yang belum memiliki pembayaran
+maupun jurnal. Pinjaman dengan pembayaran (termasuk yang sudah dibatalkan)
+atau jurnal tertaut tidak dapat dihapus; membatalkan pembayaran **tidak**
+membuka tombol hapus karena histori tetap mengunci. Untuk pinjaman yang sudah
+tersentuh, gunakan **Koreksi header** (lihat bagian berikutnya) dan selesaikan
+2050 lewat **Wizard Koreksi Saldo Awal**.
+
+1. Buka detail pinjaman, lalu klik **Hapus pinjaman berjalan**.
+2. Modal menampilkan **sisa pokok awal**, **Saldo Awal 2050 saat ini**, dan
+   **GL 2050 saat ini**, disertai peringatan: **Saldo Awal 2050 tidak
+   berubah** saat pinjaman dihapus. Bila `sisa_pokok_awal > 0` dan Saldo Awal
+   2050 masih berisi, centang konfirmasi Saldo Awal.
+3. Isi **alasan penghapusan** minimal 5 karakter, lalu klik **Hapus pinjaman**.
+4. Setelah dihapus, periksa kembali 2050. Bila pinjaman ini ternyata **tidak
+   pernah ada**, koreksi Saldo Awal melalui **Wizard Koreksi Saldo Awal**;
+   bila pinjaman diganti, catat pinjaman pengganti. Jangan membiarkan 2050
+   lebih besar dari daftar pinjaman tanpa penjelasan.
+
+Penghapusan tidak membuat jurnal dan tidak menghapus kewajiban di Neraca.
+Snapshot pinjaman, jadwal, nilai 2050 saat hapus, dan konfirmasi operator
+tersimpan di audit `PINJAMAN-HAPUS`. Selama kelebihan 2050 belum dijelaskan,
+audit integritas menampilkan peringatan
+`PINJAMAN_HAPUS_SALDO_AWAL_BELUM_DIKOREKSI` (non-blok, tetapi wajib diperiksa).
+
+#### Mengoreksi jadwal sisa setelah ada pembayaran
+
+Gunakan tombol **Koreksi jadwal sisa** di halaman detail bila tenor atau nominal
+rencana angsuran ternyata salah, misalnya tenor masih tebakan saat pinjaman
+**Sudah berjalan** dicatat. Tombol hanya tampil bila koreksi memang aman
+dilakukan.
+
+1. Buka detail pinjaman, lalu klik **Koreksi jadwal sisa**.
+2. Modal menampilkan **baris terkunci** — baris yang sudah pernah menerima
+   pembayaran (termasuk pembayaran yang dibatalkan) — secara read-only. Baris
+   inilah yang tidak boleh diubah atau dihapus.
+3. Isi baris pengganti dengan salah satu cara:
+   - **Isi tabel dari tenor**: isi tenor sisa (1–360 bulan), **jatuh tempo
+     pertama**, bunga per angsuran, dan catatan opsional, lalu klik
+     **Isi tabel dari tenor**. Generator hanya bantuan: pokok sisa dibagi rata
+     ke Rupiah penuh dan sisa pembulatan masuk baris terakhir.
+   - **Tabel manual**: ubah nomor ke, jatuh tempo, pokok, bunga, dan catatan
+     per baris, atau tambah/hapus baris.
+4. Periksa angka **Sisa pokok setelah baris terkunci** dan pastikan **total
+   pokok baris baru** sama. Tombol simpan nonaktif selama total belum cocok.
+5. Isi **alasan koreksi** minimal 5 karakter, lalu klik **Simpan koreksi
+   jadwal**.
+
+Batasan yang perlu dipahami:
+
+- Koreksi hanya menyentuh **rencana** (`pinjaman_angsuran` dan `tenor_bulan`).
+  Jurnal, catatan pembayaran, akun `2050`, Saldo Awal, `pokok_awal`, dan
+  `sisa_pokok_awal` tidak berubah; **sisa pokok (outstanding) tetap**.
+- Total pokok seluruh baris setelah koreksi tetap sama dengan `sisa_pokok_awal`.
+- Jatuh tempo baris baru wajib **≥ hari ini** dan **≥ jatuh tempo terakhir
+  baris terkunci**; tanggal tidak boleh mundur antarbaris.
+- Nomor `ke` baris baru harus lanjut setelah baris terkunci terakhir.
+- Koreksi ditolak bila seluruh baris sudah pernah menerima pembayaran, bila ada
+  baris yang belum dibayar tetapi berada **sebelum** baris terkunci (lubang di
+  tengah), atau bila ada pembayaran aktif tanpa jadwal (`angsuran_id` kosong).
+  Untuk kasus terakhir, tautkan/benahi pembayaran itu lebih dulu; untuk kasus
+  semua baris terkunci, hubungi akuntan pendamping.
+- Setiap koreksi dicatat sebagai audit `PINJAMAN-JADWAL-KOREKSI` beserta alasan
+  dan snapshot jadwal sebelum/sesudah.
+
+#### Mengoreksi header pinjaman berjalan setelah pembayaran
+
+Gunakan tombol **Koreksi header** di halaman detail bila **sisa pokok awal**,
+kreditur, atau catatan pinjaman **Sudah berjalan** ternyata salah ketik,
+termasuk setelah ada pembayaran (aktif, sebagian, maupun yang sudah
+dibatalkan). Tombol ini hanya muncul untuk pinjaman BERJALAN yang masih AKTIF.
+
+1. Buka detail pinjaman, lalu klik **Koreksi header**.
+2. Periksa angka **sisa pokok awal sekarang**, **outstanding**, **GL 2050**,
+   **Saldo Awal 2050**, dan **proyeksi selisih** yang ditampilkan modal.
+3. Isi **sisa pokok awal baru**. Nilainya wajib lebih dari 0, tidak melebihi
+   `pokok_awal`, dan tidak lebih kecil dari total pokok yang sudah dibayar
+   aktif. `pokok_awal` dan tanggal mulai **tidak** dapat diubah dari modal ini.
+4. Bila sisa pokok berubah, modal meminta **jadwal pengganti** untuk seluruh
+   baris yang belum terkunci. Total pokok baris pengganti wajib sama dengan
+   `sisa baru − total pokok baris terkunci`. Baris yang sudah pernah menerima
+   pembayaran (termasuk yang dibatalkan) ditampilkan read-only dan tidak
+   berubah. Gunakan **Isi tabel dari tenor** atau edit tabel manual.
+5. Isi **alasan koreksi** minimal 5 karakter. Bila ada pembayaran aktif, atau
+   baris pengganti hanya berupa bunga (pokok 0), centang konfirmasi ubah
+   header sebelum menyimpan.
+6. Klik **Simpan koreksi header**.
+
+Batas yang perlu dipahami:
+
+- Koreksi header **tidak** membuat, mengubah, atau menghapus jurnal dan
+  catatan pembayaran. Akun `2050` dan Saldo Awal juga tidak disentuh.
+- Total pokok seluruh baris jadwal setelah koreksi selalu sama dengan
+  `sisa_pokok_awal` baru. Bila seluruh baris sudah terkunci, koreksi hanya
+  boleh bila total pokok baris terkunci sama dengan sisa baru; bila tidak,
+  hubungi akuntan pendamping.
+- Bila outstanding pokok menjadi 0 tetapi masih ada bunga jadwal yang belum
+  lunas, aplikasi menolak jalur ini. Koreksi header hanya untuk pokok;
+  selesaikan bunga lewat pembayaran/koreksi jadwal bunga dan mintakan arahan
+  akuntan.
+- Setelah header berubah, **GL 2050 bisa tidak lagi sama** dengan total
+  outstanding pinjaman. Modal menampilkan status **Perlu koreksi 2050** dan
+  selisihnya. Selesaikan lewat **Wizard Koreksi Saldo Awal** (jalur resmi
+  `koreksiSaldoAwal` dengan guard rekonsiliasi); jangan mengedit jurnal atau
+  membuat jurnal koreksi “karangan”.
+- Setiap koreksi dicatat sebagai audit `PINJAMAN-KOREKSI-HEADER` beserta
+  snapshot header/jadwal, outstanding lama/baru, GL 2050, Saldo Awal 2050,
+  selisih, dan status perlu koreksi 2050.
+
+#### Batas kunci periode untuk pinjaman
+
+Kunci periode menolak **jurnal** baru di tahun yang sudah ditutup. Aksi
+subledger pinjaman yang tidak membuat jurnal — mencatat pinjaman **Sudah
+berjalan**, **Koreksi jadwal sisa**, **Koreksi header**, dan **Hapus pinjaman
+berjalan** — tidak dikunci keras, tetapi juga tidak boleh berubah diam-diam:
+
+- Bila tanggal acuan aksi berada di tahun tertutup, aplikasi **menolak** lebih
+  dulu. Operator harus mencentang **koreksi periode tertutup** dan mengisi
+  alasan minimal 5 karakter. Ini bukan konfirmasi peringatan biasa; alasannya
+  terpisah.
+- Aksi di tahun terbuka berjalan seperti biasa tanpa centang tambahan.
+- Setiap override dicatat di audit `PINJAMAN-PERIODE-TERTUTUP` beserta aksi,
+  tahun, tanggal mulai, nilai lama/baru, dan alasan. Jurnal, GL, dan Saldo Awal
+  2050 **tidak** berubah karena aksi ini.
+- Laporan pinjaman periode tertutup tidak menjadi beku. Yang dijamin adalah
+  setiap perubahan meninggalkan jejak audit, bukan reproduksi angka lama yang
+  persis. **Jangan memalsukan `tanggal_mulai`** agar lolos guard; tanggal palsu
+  merusak jadwal, Kartu Utang, dan atribusi 2050.
+
 #### Kartu utang / mutasi bulanan
 
 **Kartu Utang / Mutasi Bulanan** ada di sub-tab **Laporan** (dari daftar bisa
@@ -349,10 +504,20 @@ menampilkan mutasi pokok, bunga, denda, dan kas keluar setiap bulan. Pilih
 pinjaman, tahun, dan bulan (kosongkan bulan untuk satu tahun penuh; default
 tahun berjalan).
 
-- **Saldo awal** periode dihitung dari `sisa pokok awal - pokok jurnal yang
-  tanggalnya sebelum periode`. **Saldo akhir** bulan = saldo awal − pokok bulan
-  itu; saldo berantai bulan ke bulan dan berakhir sama dengan outstanding
-  pinjaman.
+- **Saldo awal** periode mengikuti tanggal mulai pinjaman. Sebelum tanggal
+  pencairan/pencatatan, saldo awal dan akhir **0** dan tidak ada baris
+  pembayaran; laporan menampilkan pesan bahwa pinjaman belum mulai.
+  - **Pinjaman pencairan baru** menampilkan kolom **Pencairan** sebesar sisa
+    pokok awal pada bulan pencairan (saldo awal bulan itu 0), lalu saldo
+    berantai bulan ke bulan.
+  - **Pinjaman sudah berjalan** tidak punya arus kas pencairan. Kolom **Saldo
+    awal tercatat** menampilkan snapshot sisa pokok pada bulan
+    `tanggal_mulai` dengan catatan “bukan arus kas”; angka itu tidak dihitung
+    sebagai pembayaran atau kas masuk.
+  - **Saldo akhir** bulan = saldo awal + pencairan + saldo awal tercatat −
+    pokok bulan itu; saldo berantai bulan ke bulan dan berakhir sama dengan
+    outstanding pinjaman. Total pembayaran dan outstanding tidak berubah karena
+    cara membaca saldo awal ini.
 - **Pokok** di laporan adalah penurunan akun `2050 HUTANG LAIN-LAIN`;
   **bunga** adalah beban akun bunga pinjaman; **denda** adalah beban denda; dan
   **kas keluar** adalah kredit kas/bank pada jurnal pembayaran yang tertaut.
@@ -390,28 +555,40 @@ tidak lagi dirender permanen di halaman dan hanya dimuat saat tombol diklik.
   ini. Koreksi data lama dilakukan lewat jurnal koreksi/reversal oleh akuntan
   pendamping. Pinjaman yang bersih tidak menampilkan peringatan.
 
-### 2.5b Piutang (pendapatan sudah menjadi hak, uang belum masuk)
+### 2.5b Piutang petugas (kas sudah diterima petugas, belum disetor)
 
-Piutang dipakai bila pendapatan sudah diakui tetapi uangnya belum diterima.
-Tidak ada daftar pihak/debitur; tulis nama pihak di **Keterangan**.
+Pada instalasi ini `1050 PIUTANG LAIN LAIN` dipakai untuk **kas yang sudah
+diterima petugas tetapi belum disetor** ke kas pura: pendapatan sudah diakui
+saat petugas melaporkan, sedangkan kas pura baru bertambah ketika petugas
+menyetor. Tidak ada daftar pihak/debitur; tulis nama petugas di **Keterangan**.
 
 | Tahap | Form | Jurnal yang dibuat sistem |
 |---|---|---|
-| Piutang timbul | **Catat Piutang** | Debit `1050 PIUTANG LAIN LAIN` / Kredit akun pendapatan |
-| Uang diterima | **Terima Uang**, sumber `1050` | Debit kas/bank / Kredit `1050 PIUTANG LAIN LAIN` |
+| Petugas melaporkan penerimaan | **Catat Piutang** | Debit `1050 PIUTANG LAIN LAIN` / Kredit akun pendapatan |
+| Petugas menyetor ke kas pura | **Terima Uang**, sumber `1050` | Debit kas/bank / Kredit `1050 PIUTANG LAIN LAIN` |
 
 1. Buka **Transaksi** → **Catat Piutang**. Pilih tanggal, akun pendapatan
    (mis. `4050 PENDAPATAN LAIN LAIN`), nominal, dan keterangan berisi nama
-   pihak. Kas belum bertambah dan piutang `1050` bertambah.
-2. Saat pembayaran diterima, buka **Transaksi** → **Terima Uang**, pilih
+   petugas. Kas pura belum bertambah (uang masih di petugas) dan piutang `1050`
+   bertambah.
+2. Saat petugas menyetor, buka **Transaksi** → **Terima Uang**, pilih
    kas/bank tujuan dan sumber `1050 PIUTANG LAIN LAIN`. **Jangan** memilih akun
    pendapatan lagi karena pendapatan sudah diakui pada langkah 1.
 3. Pembayaran sebagian juga boleh. Setiap pelunasan mengurangi saldo `1050`;
    sisanya tetap terlihat di Buku Besar dan Neraca.
-4. Pembentukan piutang tidak mengubah kas. Pelunasan tampil di Arus Kas
-   kelompok **Investasi** karena `1050` adalah aset non-kas.
+4. Pembentukan piutang tidak mengubah kas. Pelunasan/setoran `1050` tampil di
+   Arus Kas kelompok **Operasi**, karena pada instalasi ini `1050` dipakai untuk
+   kas belum disetor dari pendapatan operasional. Total kas dan saldo akhir
+   tidak berubah oleh klasifikasi ini.
 5. Koreksi piutang lama atau jurnal yang salah tetap lewat Jurnal Umum oleh
    akuntan pendamping.
+
+> **Catatan pemakaian di instalasi ini.** Fitur ini dipakai untuk **kas belum
+> disetor**: uang yang sudah diterima petugas tetapi belum disetor ke pengurus.
+> **Catat Piutang** mengakui pendapatan saat petugas melaporkan, sedangkan
+> **Terima Uang**/setoran hanya melunasi `1050` dan tidak mengakui pendapatan
+> kedua kali. Tidak ada rincian per petugas — tulis nama petugas di
+> **Keterangan**. Label menu tetap **Catat Piutang**.
 
 ### 2.6 Jurnal Umum (untuk akuntan pendamping)
 
@@ -517,9 +694,9 @@ menggantikan** akun lama:
 - **5062 PENGELUARAN BANTEN RUTIN (HARIAN)** — Beban. Akun lama **5004 BAGA
   UPAKARA** tetap aktif.
 - **5063 BEBAN BUNGA PINJAMAN** — Beban. Akun lama **5050 BIAYA LAIN-LAIN**
-  tetap aktif. 5063 adalah akun bunga pinjaman LPD dan akan menjadi pilihan
-  default akun bunga saat form pinjaman LPD tersedia; 5050 tetap untuk biaya
-  lain-lain dan denda.
+  tetap aktif. 5063 adalah akun bunga pinjaman LPD dan merupakan pilihan
+  default akun bunga di form pinjaman LPD; 5050 tetap untuk biaya lain-lain
+  dan **denda**, sehingga tidak boleh dipakai sebagai akun bunga.
 - **4060 PENDAPATAN WEWEDALAN (UPACARA)** — Pendapatan. Akun lama **4008
   PENDAPATAN PUNIA** dan **4041 PENDAPATAN SESARI** tetap aktif.
 - **4006 PENDAPATAN PARKIR BPD (KHUSUS)** — Pendapatan. Akun lama **4005

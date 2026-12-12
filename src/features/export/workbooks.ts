@@ -1334,6 +1334,17 @@ export function pinjamanMutasiToHtml(
 
   const ringkasan: [string, number][] = [
     ['Saldo awal periode', mutasi.saldo_awal_periode],
+    ...(mutasi.total_pencairan !== 0
+      ? [['Pencairan', mutasi.total_pencairan] as [string, number]]
+      : []),
+    ...(mutasi.total_saldo_awal_tercatat !== 0
+      ? [
+          [
+            'Saldo awal tercatat',
+            mutasi.total_saldo_awal_tercatat,
+          ] as [string, number],
+        ]
+      : []),
     ['Pokok dibayar', mutasi.total_pokok],
     ['Bunga dibayar', mutasi.total_bunga],
     ['Denda dibayar', mutasi.total_denda],
@@ -1348,8 +1359,12 @@ export function pinjamanMutasiToHtml(
   const barisBulanan = mutasi.bulanan
     .map(
       (b) =>
-        `<tr><td>${esc(labelBulanMutasi(b.bulan))}</td>` +
+        `<tr><td>${esc(labelBulanMutasi(b.bulan))}${
+          b.catatan_saldo ? `<br><small>${esc(b.catatan_saldo)}</small>` : ''
+        }</td>` +
         `<td style="text-align:right">${formatRp(b.saldo_awal)}</td>` +
+        `<td style="text-align:right">${b.pencairan !== 0 ? formatRp(b.pencairan) : '—'}</td>` +
+        `<td style="text-align:right">${b.saldo_awal_tercatat !== 0 ? formatRp(b.saldo_awal_tercatat) : '—'}</td>` +
         `<td style="text-align:right">${formatRp(b.pokok)}</td>` +
         `<td style="text-align:right">${formatRp(b.bunga)}</td>` +
         `<td style="text-align:right">${formatRp(b.denda)}</td>` +
@@ -1359,7 +1374,7 @@ export function pinjamanMutasiToHtml(
     )
     .join('');
   const tabelBulanan = `<table border="1" cellpadding="6" cellspacing="0" width="100%">
-<thead><tr><th>Bulan</th><th>Saldo awal</th><th>Pokok</th><th>Bunga</th><th>Denda</th><th>Kas keluar</th><th>Saldo akhir</th><th>Jurnal</th></tr></thead>
+<thead><tr><th>Bulan</th><th>Saldo awal</th><th>Pencairan</th><th>Saldo awal tercatat</th><th>Pokok</th><th>Bunga</th><th>Denda</th><th>Kas keluar</th><th>Saldo akhir</th><th>Jurnal</th></tr></thead>
 <tbody>${barisBulanan}</tbody>
 </table>`;
 

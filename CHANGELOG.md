@@ -2,7 +2,81 @@
 
 Semua perubahan penting pada proyek ini dicatat di file ini. Format mengikuti
 [Keep a Changelog](https://keepachangelog.com/id/1.1.0/). Versi aplikasi saat
-ini **2.1.0**, dirilis 2026-12-10.
+ini **2.2.0**, dirilis 2026-12-12.
+
+## [Unreleased]
+
+## [2.2.0] — 2026-12-12
+
+Rilis ini menutup temuan audit **Pinjaman LPD** (T-PJ09, T-PJ11–T-PJ17) dan
+**Piutang/Kas Belum Disetor** (T-PT01–T-PT07): kontrol Saldo Awal `2050`,
+koreksi data pinjaman BERJALAN, kunci periode subledger, serta konsistensi
+status/laporan. Tidak ada perubahan skema database (`SCHEMA_VERSION` tetap
+`2`) maupun perubahan alur posting jurnal.
+
+### Ditambahkan
+
+- **Koreksi Saldo Awal 2050 saat hapus pinjaman BERJALAN** (T-PJ09): modal
+  hapus menampilkan `sisa pokok awal`, Saldo Awal `2050`, dan saldo GL `2050`
+  saat ini, meminta konfirmasi + alasan, dan menyimpan snapshot lengkap pada
+  audit `PINJAMAN-HAPUS`. Pemeriksaan integritas memberi temuan non-blok bila
+  kelebihan `2050` belum dikoreksi, sehingga aplikasi tidak lagi melaporkan
+  “semua cocok” secara menyesatkan.
+- **Koreksi header pinjaman BERJALAN setelah ada pembayaran** (T-PJ11): modal
+  baru untuk mengubah `sisa_pokok_awal` (dan kreditur/catatan) dengan pratinjau
+  jadwal, alasan wajib, serta guard agar total pokok jadwal dan outstanding
+  tetap konsisten. Baris yang sudah dibayar (termasuk batal) tidak diubah.
+- **Koreksi jadwal sisa setelah pembayaran** (T-PJ08): baris jadwal yang belum
+  tersentuh dapat dibagi ulang tanpa mengubah outstanding maupun jurnal.
+- **Sisa piutang `1050` di Terima Uang** (T-PT06): form pelunasan menampilkan
+  saldo `1050` berjalan, dan pemeriksaan integritas menandai saldo negatif
+  beserta arah koreksinya.
+
+### Diubah
+
+- **Status Lunas/Aktif mengikuti seluruh angsuran** (T-PJ12): pinjaman baru
+  disebut **Lunas** bila pokok dan bunga sudah selesai; bila pokok lunas tetapi
+  bunga belum, ditampilkan label khusus. Dashboard, daftar, ringkasan, dan
+  peringatan jatuh tempo memakai definisi yang sama sehingga tidak lagi
+  menampilkan “sisa Rp 0” untuk tunggakan bunga.
+- **Kartu Utang mengikuti tanggal pencairan** (T-PJ13): periode sebelum
+  pencairan menampilkan saldo awal/akhir nol, dan bulan pencairan menampilkan
+  komponen **Pencairan** (saldo awal 0 + mutasi), baik di layar maupun PDF.
+- **Kunci periode mencakup subledger pinjaman** (T-PJ15): bayar, koreksi,
+  koreksi jadwal, koreksi header, hapus, dan pembatalan pinjaman ditolak pada
+  periode tertutup; override hanya dengan konfirmasi eksplisit dan tercatat di
+  audit.
+- **Klasifikasi arus kas `1050` menjadi Operasi** (T-PT02): pelunasan/setoran
+  piutang tidak lagi masuk kelompok Investasi; total kas dan saldo akhir tidak
+  berubah.
+- **Toast dipindah ke sudut kanan atas** dengan jarak judul–isi yang lebih
+  jelas, dan filter daftar pinjaman tidak lagi berpindah baris.
+
+### Diperbaiki
+
+- **Akun bunga `5050` ditolak** (T-PJ14): `5050` adalah akun denda, sehingga
+  tidak bisa dipakai sebagai akun bunga pinjaman; data lama yang memakainya
+  dideteksi dan diarahkan ke koreksi header.
+- **Hardening API pustaka pinjaman** (T-PJ16): validasi argumen dan tanggal,
+  audit konsistensi total jadwal vs outstanding, serta pesan error yang
+  menyebut tindakan perbaikan.
+- **Hitungan dan pesan kecil** (T-PJ17): jumlah pembayaran hanya menghitung
+  pembayaran aktif, pesan koreksi diperjelas, dan dokumentasi diselaraskan.
+- **Guard saldo `1050` minus** (T-PT01) dengan peringatan + konfirmasi, dan
+  **guard tanggal setelah jurnal** (T-PT04) agar koreksi/backdate tidak
+  menghasilkan saldo negatif tanpa penjelasan.
+- **Validasi bentuk jurnal `PIUTANG` di backend** (T-PT05) dan **audit alasan
+  jurnal manual `1050`** (T-PT07), sehingga jurnal manual tidak bisa memakai
+  bentuk yang menyimpang dari alur terpandu.
+- **Input nominal**: titik ribuan tetap terjaga saat digit dihapus dan desimal
+  nol tidak lagi ditampilkan.
+
+### Verifikasi akhir
+
+- `npm run typecheck` lulus.
+- `npm test` lulus (seluruh suite, termasuk test audit pinjaman/piutang baru).
+- `npm run build` lulus.
+- Platform: diuji di **macOS**; **Windows tidak diuji** pada sesi ini.
 
 ## [2.1.0] — 2026-12-10
 

@@ -1,9 +1,12 @@
 // UI-PJ07 — helper murni filter daftar pinjaman dan status header detail.
+// T-PJ12 — definisi status memakai statusPinjaman (seluruh angsuran).
 
 import { describe, expect, it } from 'vitest';
-import type { Pinjaman } from '../src/core/types.js';
+import type { Pinjaman, PinjamanAngsuran } from '../src/core/types.js';
 import {
+  PILIHAN_FILTER_PINJAMAN,
   filterDaftarPinjaman,
+  statusPinjaman,
   statusPinjamanTampil,
 } from '../src/renderer/components/pinjaman/bantuan.js';
 
@@ -27,6 +30,27 @@ function pinjaman(ubah: Partial<Pinjaman> = {}): Pinjaman {
   };
 }
 
+function angsuran(
+  ke: number,
+  ubah: Partial<PinjamanAngsuran> = {},
+): PinjamanAngsuran {
+  return {
+    id: ke,
+    pinjaman_id: 'p-1',
+    ke,
+    jatuh_tempo: `2026-01-${String(ke).padStart(2, '0')}`,
+    pokok: 500_000,
+    bunga: 100_000,
+    catatan: '',
+    status: 'BELUM',
+    dibayar: false,
+    pinjaman_bayar_id: null,
+    tanggal_bayar: null,
+    jurnal_id: null,
+    ...ubah,
+  };
+}
+
 const aktif = pinjaman({ id: 'p-aktif', kreditur: 'LPD Sumber Rejeki' });
 const batal = pinjaman({
   id: 'p-batal',
@@ -39,15 +63,48 @@ const lunas = pinjaman({
   kreditur: 'LPD Lunas',
   outstanding: 0,
 });
+const lunasJadwal = pinjaman({
+  id: 'p-lunas-jadwal',
+  kreditur: 'LPD Lunas Jadwal',
+  outstanding: 0,
+  angsuran: [angsuran(1, { status: 'LUNAS', dibayar: true })],
+});
+const pokokLunasBungaBelum = pinjaman({
+  id: 'p-bunga',
+  kreditur: 'LPD Bunga',
+  outstanding: 0,
+  angsuran: [
+    angsuran(1, {
+      status: 'SEBAGIAN',
+      sisa_pokok: 0,
+      sisa_bunga: 100_000,
+    }),
+  ],
+});
 
 describe('UI-PJ07 — filter status dan pencarian kreditur', () => {
-  it('filter Aktif menyembunyikan pinjaman dibatalkan tetapi mempertahankan lunas', () => {
-    const hasil = filterDaftarPinjaman([aktif, batal, lunas], 'aktif', '');
-    expect(hasil.map((p) => p.id)).toEqual(['p-aktif', 'p-lunas']);
+  it('filter Aktif hanya memuat pinjaman berstatus Aktif, bukan Lunas/Batal', () => {
+    const hasil = filterDaftarPinjaman(
+      [aktif, batal, lunas, lunasJadwal, pokokLunasBungaBelum],
+      'aktif',
+      '',
+    );
+    expect(hasil.map((p) => p.id)).toEqual(['p-aktif', 'p-bunga']);
+  });
+
+  it('filter Lunas hanya memuat pinjaman yang seluruh angsurannya lunas', () => {
+    const hasil = filterDaftarPinjaman(
+      [aktif, batal, lunas, lunasJadwal, pokokLunasBungaBelum],
+      'lunas',
+      '',
+    );
+    expect(hasil.map((p) => p.id)).toEqual(['p-lunas', 'p-lunas-jadwal']);
   });
 
   it('filter Semua menampilkan seluruh pinjaman', () => {
-    expect(filterDaftarPinjaman([aktif, batal], 'semua', '')).toHaveLength(2);
+    expect(
+      filterDaftarPinjaman([aktif, batal, lunas, pokokLunasBungaBelum], 'semua', ''),
+    ).toHaveLength(4);
   });
 
   it('filter Dibatalkan hanya menampilkan pinjaman dibatalkan', () => {
@@ -69,6 +126,18 @@ describe('UI-PJ07 — filter status dan pencarian kreditur', () => {
       batal,
     ]);
   });
+
+  it('pilihan filter memuat Aktif, Lunas, Semua, dan Dibatalkan tanpa duplikat', () => {
+    expect(PILIHAN_FILTER_PINJAMAN.map((p) => p.id)).toEqual([
+      'aktif',
+      'lunas',
+      'semua',
+      'dibatalkan',
+    ]);
+    expect(new Set(PILIHAN_FILTER_PINJAMAN.map((p) => p.id)).size).toBe(
+      PILIHAN_FILTER_PINJAMAN.length,
+    );
+  });
 });
 
 describe('UI-PJ07 — status header detail', () => {
@@ -79,5 +148,47 @@ describe('UI-PJ07 — status header detail', () => {
     expect(
       statusPinjamanTampil(pinjaman({ outstanding: undefined, sisa_pokok_awal: 0 })),
     ).toBe('Lunas');
+  });
+
+  it('T-PJ12: pokok lunas tetapi bunga belum tetap Aktif dan diberi penanda', () => {
+    expect(statusPinjamanTampil(pokokLunasBungaBelum)).toBe('Aktif');
+    expect(statusPinjaman(pokokLunasBungaBelum)).toEqual({
+      status: 'Aktif',
+      pokokLunasBungaBelum: true,
+    });
+  });
+
+  it('T-PJ12: semua angsuran LUNAS dan outstanding 0 baru berstatus Lunas', () => {
+    expect(statusPinjaman(lunasJadwal)).toEqual({
+      status: 'Lunas',
+      pokokLunasBungaBelum: false,
+    });
+    expect(
+      statusPinjaman(
+        pinjaman({
+          outstanding: 0,
+          angsuran: [angsuran(1, { status: 'LUNAS', dibayar: true })],
+        }),
+      ),
+    ).toEqual({ status: 'Lunas', pokokLunasBungaBelum: false });
+  });
+
+  it('T-PJ12: DIBATALKAN menang atas kondisi angsuran apa pun', () => {
+    expect(
+      statusPinjaman(
+        pinjaman({
+          status: 'DIBATALKAN',
+          outstanding: 0,
+          angsuran: [angsuran(1, { status: 'LUNAS', dibayar: true })],
+        }),
+      ),
+    ).toEqual({ status: 'Dibatalkan', pokokLunasBungaBelum: false });
+  });
+
+  it('T-PJ12: pinjaman tanpa jadwal dan outstanding 0 adalah Lunas', () => {
+    expect(statusPinjaman(pinjaman({ outstanding: 0, angsuran: [] }))).toEqual({
+      status: 'Lunas',
+      pokokLunasBungaBelum: false,
+    });
   });
 });

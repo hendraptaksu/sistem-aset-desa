@@ -100,7 +100,7 @@ electron-builder untuk Linux. Jangan menghapusnya setelah build Windows.
 6. Verifikasi hasil di Windows:
 
    ```powershell
-   Get-AuthenticodeSignature "dist\Keuangan Pura Dalem Puri-2.1.0-x64.exe" |
+   Get-AuthenticodeSignature "dist\Keuangan Pura Dalem Puri-2.2.0-x64.exe" |
      Format-List Status, SignerCertificate
    ```
 

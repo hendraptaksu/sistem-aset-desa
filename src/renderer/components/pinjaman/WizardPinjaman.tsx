@@ -137,6 +137,11 @@ export function WizardPinjaman({ p }: { p: PinjamanTabModel }) {
           totalPokokJadwal={p.totalPokokJadwal}
           labelAkun={p.labelAkun}
           alasanSimpan={p.alasanSimpanPinjaman}
+          perluKonfirmasiPeriode={p.perluKonfirmasiPeriode}
+          konfirmasiPeriodeTertutup={p.konfirmasiPeriodeTertutup}
+          alasanPeriodeTertutup={p.alasanPeriodeTertutup}
+          onKonfirmasiPeriodeTertutup={p.setKonfirmasiPeriodeTertutup}
+          onAlasanPeriodeTertutup={p.setAlasanPeriodeTertutup}
         />
       )}
 

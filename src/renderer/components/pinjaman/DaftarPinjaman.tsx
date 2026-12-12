@@ -11,8 +11,10 @@ import {
   TextInput,
 } from '../ui.js';
 import {
+  ANOTASI_POKOK_LUNAS_BUNGA_BELUM,
   PILIHAN_FILTER_PINJAMAN,
   pinjamanDibatalkan,
+  statusPinjaman,
   type FilterStatusPinjaman,
 } from './bantuan.js';
 
@@ -66,17 +68,29 @@ export function DaftarPinjaman({
 
   return (
     <Card>
-      <div className="mb-3 flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h2 className="text-lg font-bold">Daftar Pinjaman LPD</h2>
+      {/* UI-PJ07: filter menempel di kanan judul hanya saat layar cukup lebar
+          (`2xl`). Di bawahnya filter berada di barisnya sendiri agar lebar
+          teks jumlah yang berubah tidak pernah memindahkan baris filter. */}
+      <div className="mb-3 flex flex-col gap-3 2xl:flex-row 2xl:items-start 2xl:justify-between">
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-2">
+            <h2 className="text-lg font-bold">Daftar Pinjaman LPD</h2>
+            {/* UI-A14: jumlah pinjaman hanya diklaim setelah daftar termuat.
+                UI-PJ07: angka mengikuti filter/pencarian yang aktif. Badge
+                duduk di baris judul (pola kartu ringkasan) agar tidak perlu
+                disejajarkan dengan tinggi kontrol filter. */}
+            <Badge tone="stone">
+              {memuatDaftar ? 'Memuat…' : errDaftar ? '—' : jumlahTeks}
+            </Badge>
+          </div>
           <p className="mt-1 max-w-2xl text-sm text-stone-600">
             Sisa pokok dihitung dari sisa pokok awal dikurangi pokok
             yang sudah dibayar menurut jurnal. Jadwal adalah rencana, bukan saldo.
             Buka detail untuk melihat jadwal, riwayat, dan tindakan pinjaman.
           </p>
         </div>
-        <div className="flex flex-wrap items-end gap-2">
-          <Field label="Filter status pinjaman">
+        <div className="flex flex-wrap items-end gap-2 2xl:shrink-0 2xl:flex-nowrap">
+          <Field label="Filter status pinjaman" className="w-40 shrink-0">
             <Select
               aria-label="Filter status pinjaman"
               value={filterStatus}
@@ -89,7 +103,7 @@ export function DaftarPinjaman({
               ))}
             </Select>
           </Field>
-          <Field label="Cari kreditur">
+          <Field label="Cari kreditur" className="w-48 shrink-0">
             <TextInput
               type="search"
               value={cari}
@@ -97,11 +111,6 @@ export function DaftarPinjaman({
               onChange={(e) => onUbahCari(e.target.value)}
             />
           </Field>
-          {/* UI-A14: jumlah pinjaman hanya diklaim setelah daftar termuat.
-              UI-PJ07: angka mengikuti filter/pencarian yang aktif. */}
-          <Badge tone="stone">
-            {memuatDaftar ? 'Memuat…' : errDaftar ? '—' : jumlahTeks}
-          </Badge>
         </div>
       </div>
 
@@ -144,6 +153,7 @@ export function DaftarPinjaman({
             )}
             {daftarSiap && tampil.map((p) => {
               const pinjamanBatal = pinjamanDibatalkan(p);
+              const status = statusPinjaman(p);
               return (
                 // UI-A26: pinjaman dibatalkan direduksi seluruh barisnya
                 // (pola opacity seperti tabel laporan lain); badge
@@ -159,8 +169,15 @@ export function DaftarPinjaman({
                   </td>
                   <td className="py-2 pr-3">
                     <div className="font-semibold">{p.kreditur}</div>
-                    {pinjamanBatal && (
-                      <Badge tone="red">Dibatalkan</Badge>
+                    {status.status !== 'Aktif' && (
+                      <Badge tone={status.status === 'Lunas' ? 'stone' : 'red'}>
+                        {status.status}
+                      </Badge>
+                    )}
+                    {status.pokokLunasBungaBelum && (
+                      <div className="mt-1 text-helper text-amber-800">
+                        {ANOTASI_POKOK_LUNAS_BUNGA_BELUM}
+                      </div>
                     )}
                     {p.catatan && (
                       <div className="text-helper text-stone-500">{p.catatan}</div>

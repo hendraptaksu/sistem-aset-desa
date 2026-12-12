@@ -83,7 +83,7 @@ export function ExportActions({
       });
       setInfo(
         hasil.saved
-          ? { pesan: `Tersimpan: ${hasil.path}`, path: hasil.path }
+          ? { pesan: `Tersimpan\n${hasil.path}`, path: hasil.path }
           : { pesan: 'Penyimpanan dibatalkan.', path: null },
       );
     } catch (e) {
@@ -129,7 +129,7 @@ export function ExportActions({
       });
       setInfo(
         hasil.saved
-          ? { pesan: `Tersimpan: ${hasil.path}`, path: hasil.path }
+          ? { pesan: `Tersimpan\n${hasil.path}`, path: hasil.path }
           : { pesan: 'Penyimpanan dibatalkan.', path: null },
       );
     } catch (e) {

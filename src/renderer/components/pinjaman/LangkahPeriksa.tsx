@@ -1,5 +1,6 @@
 import type { ModePinjamanApi } from '../../lib/api.js';
 import { formatRp, formatTanggal } from '../../../utils/format.js';
+import { Field, TextArea } from '../ui.js';
 import type { BarisJadwal } from './bantuan.js';
 
 /** Langkah 3 wizard — ringkasan sebelum simpan, termasuk konsekuensi jurnal. */
@@ -15,6 +16,11 @@ export function LangkahPeriksa({
   totalPokokJadwal,
   labelAkun,
   alasanSimpan,
+  perluKonfirmasiPeriode,
+  konfirmasiPeriodeTertutup,
+  alasanPeriodeTertutup,
+  onKonfirmasiPeriodeTertutup,
+  onAlasanPeriodeTertutup,
 }: {
   mode: ModePinjamanApi;
   kreditur: string;
@@ -27,6 +33,11 @@ export function LangkahPeriksa({
   totalPokokJadwal: number;
   labelAkun: (kode: string) => string;
   alasanSimpan: string | null;
+  perluKonfirmasiPeriode: boolean;
+  konfirmasiPeriodeTertutup: boolean;
+  alasanPeriodeTertutup: string;
+  onKonfirmasiPeriodeTertutup: (nilai: boolean) => void;
+  onAlasanPeriodeTertutup: (nilai: string) => void;
 }) {
   const totalBungaJadwal = jadwal.reduce((s, r) => s + (r.bunga || 0), 0);
   const tanggalJatuhTempo = jadwal
@@ -110,6 +121,46 @@ export function LangkahPeriksa({
             : 'Tidak ada jurnal pencairan baru. Sisa pokok dianggap sudah tercatat pada Saldo Awal 2050.'}
         </p>
       </div>
+
+      {mode === 'BERJALAN' &&
+        (perluKonfirmasiPeriode || konfirmasiPeriodeTertutup) && (
+          <div className="space-y-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-[15px] text-amber-900">
+            <p className="font-semibold">Koreksi periode tertutup</p>
+            <p>
+              Tanggal mulai pinjaman ini berada di tahun yang sudah ditutup.
+              Perubahan hanya menyentuh subledger pinjaman (bukan jurnal, GL,
+              atau 2050), tetapi laporan pinjaman periode tertutup dapat
+              berubah. Setiap override dicatat di audit
+              PINJAMAN-PERIODE-TERTUTUP.
+            </p>
+            <label className="flex items-start gap-2">
+              <input
+                type="checkbox"
+                className="mt-0.5 h-4 w-4 rounded border-stone-400"
+                checked={konfirmasiPeriodeTertutup}
+                disabled={false}
+                onChange={(e) => onKonfirmasiPeriodeTertutup(e.target.checked)}
+              />
+              <span>
+                Saya memang mengoreksi subledger pinjaman di tahun tertutup
+                dan memahami alasannya akan diaudit.
+              </span>
+            </label>
+            {konfirmasiPeriodeTertutup && (
+              <Field label="Alasan koreksi periode tertutup">
+                <TextArea
+                  value={alasanPeriodeTertutup}
+                  placeholder="cth: tanggal mulai salah input, disetujui bendesa"
+                  onChange={(e) => onAlasanPeriodeTertutup(e.target.value)}
+                />
+              </Field>
+            )}
+            {konfirmasiPeriodeTertutup &&
+              alasanPeriodeTertutup.trim().length < 5 && (
+                <p className="text-helper text-amber-800">Minimal 5 karakter.</p>
+              )}
+          </div>
+        )}
 
       {alasanSimpan && (
         <p className="text-sm font-semibold text-amber-800" role="status">

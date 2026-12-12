@@ -143,7 +143,10 @@ test(
         .getByRole('button', { name: 'Nonaktifkan', exact: true }).click();
       await page.getByRole('button', { name: 'Ya, nonaktifkan' }).click();
       await page
-        .getByText(/dinonaktifkan\. Histori dan laporan lama tetap utuh/i)
+        .getByText(/dinonaktifkan\./)
+        .waitFor({ timeout: 15_000 });
+      await page
+        .getByText(/Histori dan laporan lama tetap utuh/)
         .waitFor({ timeout: 15_000 });
 
       await page.locator('tr').filter({ hasText: '5011' })

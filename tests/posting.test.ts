@@ -28,8 +28,12 @@ import {
   PESAN_INPUT_JURNAL_TIDAK_VALID,
   PESAN_JURNAL_PENUTUP_MANUAL,
   validasiJurnal,
+  type AkunPosting,
   type JurnalInput,
+  type PostingContext,
 } from '../src/core/posting.js';
+import { COA } from '../src/db/coa.js';
+import { formatRp } from '../src/utils/format.js';
 import {
   buatJurnalCatatUtangUsaha,
   buatJurnalSaldoAwal,
@@ -362,6 +366,303 @@ describe('P0-4 — peringatan kas minus', () => {
       expect(dikonfirmasi.tersimpan).toBe(true);
       expect(dikonfirmasi.peringatan).toHaveLength(1);
       expect(jumlahJurnal(db)).toBe(2);
+    } finally {
+      db.close();
+    }
+  });
+});
+
+describe('T-PT01 — peringatan saldo piutang 1050 minus', () => {
+  const AKUN: AkunPosting[] = COA.map((a) => ({ ...a, aktif: true }));
+
+  function konteks(over: Partial<PostingContext> = {}): PostingContext {
+    return {
+      akun: AKUN,
+      tutupBuku: [],
+      noBuktiTerpakai: [],
+      ...over,
+    };
+  }
+
+  const pesanMinus = (nominal: number): string =>
+    `Piutang (1050) akan menjadi minus ${formatRp(nominal)}. ` +
+    'Pastikan piutang sudah dicatat lewat Catat Piutang sebelum menerima pelunasan/setoran.';
+
+  function setoran(nominal: number): JurnalInput {
+    return {
+      header: header({
+        keterangan: 'Setoran pelunasan piutang',
+        jenis: 'TERIMA',
+      }),
+      baris: pasangan('1001', '1050', nominal),
+    };
+  }
+
+  it('memperingatkan setoran yang melebihi saldo 1050 tetapi tetap boleh disimpan', () => {
+    const hasil = validasiJurnal(setoran(150_000), konteks({ saldoPiutang: 100_000 }));
+
+    expect(hasil.errors).toEqual([]);
+    expect(hasil.boleh).toBe(true);
+    expect(hasil.perluKonfirmasi).toBe(true);
+    expect(hasil.peringatan).toEqual([pesanMinus(50_000)]);
+  });
+
+  it('tidak memperingatkan bila saldo 1050 mencukupi', () => {
+    const hasil = validasiJurnal(setoran(150_000), konteks({ saldoPiutang: 200_000 }));
+
+    expect(hasil.errors).toEqual([]);
+    expect(hasil.boleh).toBe(true);
+    expect(hasil.perluKonfirmasi).toBe(false);
+    expect(hasil.peringatan).toEqual([]);
+  });
+
+  it('tidak memperingatkan jurnal Catat Piutang D 1050 / K pendapatan', () => {
+    const input: JurnalInput = {
+      header: header({
+        keterangan: 'Catat piutang dari pendapatan',
+        jenis: 'PIUTANG',
+      }),
+      baris: pasangan('1050', '4005', 400_000),
+    };
+
+    const hasil = validasiJurnal(input, konteks({ saldoPiutang: 0 }));
+
+    expect(hasil.errors).toEqual([]);
+    expect(hasil.boleh).toBe(true);
+    expect(hasil.perluKonfirmasi).toBe(false);
+    expect(hasil.peringatan).toEqual([]);
+  });
+
+  it('tidak memperingatkan setoran yang tepat sama dengan saldo 1050', () => {
+    const hasil = validasiJurnal(setoran(150_000), konteks({ saldoPiutang: 150_000 }));
+
+    expect(hasil.errors).toEqual([]);
+    expect(hasil.boleh).toBe(true);
+    expect(hasil.perluKonfirmasi).toBe(false);
+    expect(hasil.peringatan).toEqual([]);
+  });
+});
+
+describe('T-PT04 — guard piutang 1050 untuk tanggal setelah jurnal', () => {
+  const AKUN: AkunPosting[] = COA.map((a) => ({ ...a, aktif: true }));
+
+  function konteks(over: Partial<PostingContext> = {}): PostingContext {
+    return {
+      akun: AKUN,
+      tutupBuku: [],
+      noBuktiTerpakai: [],
+      ...over,
+    };
+  }
+
+  const pesanMinus = (nominal: number, tanggal?: string): string =>
+    `Piutang (1050) akan menjadi minus ${formatRp(nominal)}` +
+    (tanggal ? ` pada ${tanggal}` : '') +
+    '. Pastikan piutang sudah dicatat lewat Catat Piutang sebelum menerima pelunasan/setoran.';
+
+  function setoran(nominal: number): JurnalInput {
+    return {
+      header: header({
+        keterangan: 'Setoran pelunasan piutang',
+        jenis: 'TERIMA',
+      }),
+      baris: pasangan('1001', '1050', nominal),
+    };
+  }
+
+  it('memperingatkan backdate yang membuat saldo tanggal setelahnya minus', () => {
+    const hasil = validasiJurnal(
+      setoran(150_000),
+      konteks({
+        saldoPiutang: 100_000,
+        piutangMinimumSetelah: -100_000,
+        piutangMinimumSetelahTanggal: '2026-01-10',
+      }),
+    );
+
+    expect(hasil.errors).toEqual([]);
+    expect(hasil.boleh).toBe(true);
+    expect(hasil.perluKonfirmasi).toBe(true);
+    expect(hasil.peringatan).toEqual([pesanMinus(150_000, '10 Jan 2026')]);
+  });
+
+  it('tidak memperingatkan bila saldo setelah tanggal tetap cukup', () => {
+    const hasil = validasiJurnal(
+      setoran(150_000),
+      konteks({
+        saldoPiutang: 1_000_000,
+        piutangMinimumSetelah: -100_000,
+        piutangMinimumSetelahTanggal: '2026-01-10',
+      }),
+    );
+
+    expect(hasil.errors).toEqual([]);
+    expect(hasil.boleh).toBe(true);
+    expect(hasil.perluKonfirmasi).toBe(false);
+    expect(hasil.peringatan).toEqual([]);
+  });
+
+  it('menghitung minimum 1050 setelah tanggal dari mutasi per jurnal', () => {
+    const { db } = freshDb();
+    try {
+      const catat = postingJurnal(db, {
+        header: header({
+          id: 'j-catat-tpt04',
+          tanggal: '2026-01-05',
+          no_bukti: 'JU-2026-0401',
+          keterangan: 'Catat piutang',
+          jenis: 'PIUTANG',
+        }),
+        baris: pasangan('1050', '4005', 100_000),
+      });
+      expect(catat.tersimpan, catat.errors.join(' ')).toBe(true);
+
+      const lunas = postingJurnal(db, {
+        header: header({
+          id: 'j-lunas-tpt04',
+          tanggal: '2026-01-10',
+          no_bukti: 'JU-2026-0402',
+          keterangan: 'Pelunasan piutang',
+          jenis: 'TERIMA',
+        }),
+        baris: pasangan('1001', '1050', 100_000),
+      });
+      expect(lunas.tersimpan, lunas.errors.join(' ')).toBe(true);
+
+      const ctx = buatKonteksPosting(db, header({ tanggal: '2026-01-07' }));
+      // Saldo pada 7 Jan hanya memuat Catat 5 Jan; pelunasan 10 Jan baru masuk
+      // minimum setelah tanggal.
+      expect(ctx.saldoPiutang).toBe(100_000);
+      expect(ctx.piutangMinimumSetelah).toBe(-100_000);
+      expect(ctx.piutangMinimumSetelahTanggal).toBe('2026-01-10');
+    } finally {
+      db.close();
+    }
+  });
+
+  it('satu jurnal berisi debit dan kredit 1050 tidak memicu minus semu', () => {
+    const { db } = freshDb();
+    try {
+      const hasil = postingJurnal(db, {
+        header: header({
+          id: 'j-reklas-tpt04',
+          tanggal: '2026-01-10',
+          no_bukti: 'JU-2026-0403',
+          keterangan: 'Reklasifikasi piutang',
+          jenis: 'UMUM',
+        }),
+        baris: [
+          { akun_kode: '1050', debit: 100_000, kredit: 0 },
+          { akun_kode: '1050', debit: 0, kredit: 100_000 },
+        ],
+      });
+      expect(hasil.tersimpan, hasil.errors.join(' ')).toBe(true);
+
+      const ctx = buatKonteksPosting(db, header({ tanggal: '2026-01-07' }));
+      // Debit dan kredit 1050 di jurnal yang sama harus saling meniadakan,
+      // bukan sempat menghasilkan kumulatif minus.
+      expect(ctx.piutangMinimumSetelah).toBe(0);
+      expect(ctx.piutangMinimumSetelahTanggal).toBeUndefined();
+    } finally {
+      db.close();
+    }
+  });
+});
+
+describe('T-PT05 — validasi bentuk jurnal PIUTANG lewat postingJurnal', () => {
+  it('menyimpan bentuk Catat Piutang D 1050 / K pendapatan', () => {
+    const { db } = freshDb();
+    try {
+      const hasil = postingJurnal(db, {
+        header: header({
+          id: 'j-tpt05-catat',
+          tanggal: '2026-01-05',
+          no_bukti: 'JU-2026-0501',
+          keterangan: 'Catat piutang dari pendapatan',
+          jenis: 'PIUTANG',
+        }),
+        baris: pasangan('1050', '4005', 250_000),
+      });
+      expect(hasil.tersimpan, hasil.errors.join(' ')).toBe(true);
+      expect(jumlahJurnal(db)).toBe(1);
+    } finally {
+      db.close();
+    }
+  });
+
+  it('menolak D 1050 / K modal-3000 dan tidak menulis jurnal', () => {
+    const { db } = freshDb();
+    try {
+      const hasil = postingJurnal(db, {
+        header: header({
+          id: 'j-tpt05-modal',
+          tanggal: '2026-01-05',
+          no_bukti: 'JU-2026-0502',
+          keterangan: 'Piutang salah bentuk ke modal',
+          jenis: 'PIUTANG',
+        }),
+        baris: pasangan('1050', '3000', 250_000),
+      });
+      expect(hasil.tersimpan).toBe(false);
+      expect(hasil.errors.join(' ')).toMatch(/harus bertipe PENDAPATAN/);
+      expect(hasil.errors.join(' ')).toContain(
+        'Jurnal Piutang harus berbentuk D 1050 PIUTANG LAIN LAIN / K akun pendapatan.',
+      );
+      expect(jumlahJurnal(db)).toBe(0);
+    } finally {
+      db.close();
+    }
+  });
+
+  it('menolak bentuk TERIMA/BAYAR yang salah memakai 1050', () => {
+    const { db } = freshDb();
+    try {
+      const terimaSalah = postingJurnal(db, {
+        header: header({
+          id: 'j-tpt05-terima-salah',
+          tanggal: '2026-01-05',
+          no_bukti: 'JU-2026-0503',
+          keterangan: 'Terima uang bukan pelunasan piutang',
+          jenis: 'TERIMA',
+        }),
+        baris: pasangan('1050', '4005', 100_000),
+      });
+      expect(terimaSalah.tersimpan).toBe(false);
+      expect(terimaSalah.errors.join(' ')).toMatch(/Terima Uang yang memakai 1050/);
+
+      const bayarSalah = postingJurnal(db, {
+        header: header({
+          id: 'j-tpt05-bayar-salah',
+          tanggal: '2026-01-05',
+          no_bukti: 'JU-2026-0504',
+          keterangan: 'Bayar memakai piutang',
+          jenis: 'BAYAR',
+        }),
+        baris: pasangan('5000', '1050', 100_000),
+      });
+      expect(bayarSalah.tersimpan).toBe(false);
+      expect(bayarSalah.errors.join(' ')).toMatch(/Jurnal Bayar tidak boleh memakai akun 1050/);
+      expect(jumlahJurnal(db)).toBe(0);
+    } finally {
+      db.close();
+    }
+  });
+
+  it('tetap mengizinkan UMUM 1050 untuk koreksi data lama', () => {
+    const { db } = freshDb();
+    try {
+      const hasil = postingJurnal(db, {
+        header: header({
+          id: 'j-tpt05-umum-lama',
+          tanggal: '2026-01-05',
+          no_bukti: 'JU-2026-0505',
+          keterangan: 'Koreksi piutang data lama',
+          jenis: 'UMUM',
+        }),
+        baris: pasangan('1050', '3000', 100_000),
+      });
+      expect(hasil.tersimpan, hasil.errors.join(' ')).toBe(true);
+      expect(jumlahJurnal(db)).toBe(1);
     } finally {
       db.close();
     }

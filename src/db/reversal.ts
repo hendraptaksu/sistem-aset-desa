@@ -9,7 +9,7 @@
 
 import type Database from 'better-sqlite3';
 import { randomUUID } from 'node:crypto';
-import { kodeKasDariDaftarAkun } from './coa.js';
+import { AKUN_PIUTANG, kodeKasDariDaftarAkun } from './coa.js';
 import { buatAuditLog } from '../core/audit.js';
 import {
   barisCerminReversal,
@@ -440,6 +440,17 @@ export function koreksiDanIsiUlang(
         saldo[b.akun_kode] = (saldo[b.akun_kode] ?? 0) + b.debit - b.kredit;
     }
   };
+  // T-PT04: delta 1050 jurnal pasangannya ikut menyesuaikan saldo piutang bila
+  // tanggalnya jatuh pada/sebelum tanggal jurnal yang sedang divalidasi —
+  // setara dengan perlakuan `saldoKas` di atas. Tanpa ini koreksi Catat/Pelunasan
+  // bisa lolos tanpa peringatan (false negative) atau memunculkan peringatan
+  // palsu (false positive).
+  const deltaPiutang = (baris: JurnalInput['baris']): number =>
+    baris.reduce(
+      (total, b) =>
+        String(b.akun_kode).trim() === AKUN_PIUTANG ? total + b.debit - b.kredit : total,
+      0,
+    );
   // DB-14: dompet mengikuti master akun pada konteks masing-masing tanggal.
   const kasBalik = new Set(kodeKasDariDaftarAkun(ctxBalik.akun ?? []));
   const kasBaru = new Set(kodeKasDariDaftarAkun(ctxBaru.akun ?? []));
@@ -458,18 +469,26 @@ export function koreksiDanIsiUlang(
     return hasilGagal(cekPengganti.akunBermasalah.map(PESAN_AKUN_NONAKTIF_PENGGANTI));
 
   const saldoBalik: Record<string, number> = { ...(ctxBalik.saldoKas ?? {}) };
+  const saldoPiutangBalik =
+    (ctxBalik.saldoPiutang ?? 0) +
+    (tanggalBaru <= tanggalBalik ? deltaPiutang(baru.baris) : 0);
   if (tanggalBaru <= tanggalBalik) tambahDeltaKas(saldoBalik, baru.baris, kasBaru);
   const validasiBalik = validasiJurnal(rencana.input, {
     ...ctxBalik,
     saldoKas: saldoBalik,
+    saldoPiutang: saldoPiutangBalik,
     akunNonaktifDiizinkan: akunNonaktifBalikSet,
   });
 
   const saldoBaru: Record<string, number> = { ...(ctxBaru.saldoKas ?? {}) };
+  const saldoPiutangBaru =
+    (ctxBaru.saldoPiutang ?? 0) +
+    (tanggalBalik <= tanggalBaru ? deltaPiutang(rencana.input.baris) : 0);
   if (tanggalBalik <= tanggalBaru) tambahDeltaKas(saldoBaru, rencana.input.baris, kasBalik);
   const validasiBaru = validasiJurnal(baru, {
     ...ctxBaru,
     saldoKas: saldoBaru,
+    saldoPiutang: saldoPiutangBaru,
     akunNonaktifDiizinkan: akunNonaktifBaruSet,
   });
 

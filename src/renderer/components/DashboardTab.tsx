@@ -46,7 +46,7 @@ export type JenisRestore = 'db' | 'lengkap';
  */
 export function pesanRestoreSukses(jenis: JenisRestore): string {
   const label = jenis === 'lengkap' ? 'Pulihkan lengkap' : 'Pulihkan';
-  return `${label} berhasil. Data lama sudah dicadangkan otomatis. Aplikasi dikunci ulang; masukkan PIN untuk melanjutkan.`;
+  return `${label} berhasil.\nData lama sudah dicadangkan otomatis. Aplikasi dikunci ulang; masukkan PIN untuk melanjutkan.`;
 }
 
 /** Banner amber AUD-13: backup lebih tua dari 2 hari. Null = tidak tampil. */
@@ -276,13 +276,24 @@ export function KartuPinjamanDashboard({
             {ringkasan.jumlah_angsuran_lewat} angsuran lewat jatuh tempo.
           </p>
           <ul className="mt-1 list-disc space-y-1 pl-4">
-            {tampil.map((a) => (
-              <li key={`${a.pinjaman_id}:${a.ke}`}>
-                {a.kreditur} — angsuran ke-{a.ke}, jatuh tempo{' '}
-                {formatTanggal(a.jatuh_tempo)}, sisa{' '}
-                {formatRp(a.sisa_pokok ?? a.pokok)}
-              </li>
-            ))}
+            {tampil.map((a) => {
+              // T-PJ12: total sisa = pokok + bunga. Komponen ditampilkan saat
+              // ada bunga tertunggak agar pokok 0 tidak terbaca "sisa Rp 0".
+              const totalSisa = a.sisa_pokok + a.sisa_bunga;
+              return (
+                <li key={`${a.pinjaman_id}:${a.ke}`}>
+                  {a.kreditur} — angsuran ke-{a.ke}, jatuh tempo{' '}
+                  {formatTanggal(a.jatuh_tempo)}, sisa {formatRp(totalSisa)}
+                  {a.sisa_bunga > 0 && (
+                    <>
+                      {' '}
+                      (pokok {formatRp(a.sisa_pokok)}, bunga{' '}
+                      {formatRp(a.sisa_bunga)})
+                    </>
+                  )}
+                </li>
+              );
+            })}
           </ul>
           {sisaTersembunyi > 0 && (
             <p className="mt-1">…dan {sisaTersembunyi} lainnya.</p>
@@ -297,6 +308,71 @@ export function KartuPinjamanDashboard({
           onClick={() => onBukaTab('pinjaman')}
         >
           Buka Pinjaman LPD
+        </Button>
+      </div>
+    </Card>
+  );
+}
+
+/**
+ * T-PT06: kartu ringkas piutang / kas belum disetor (1050). Komponen murni agar
+ * bisa diuji tanpa DB; pemanggil lama yang belum mengisi `piutang` tetap aman
+ * (dianggap nol).
+ */
+export function KartuPiutangDashboard({
+  piutang,
+  onBukaTab,
+  sibuk = false,
+}: {
+  piutang?: number;
+  onBukaTab: (
+    tab: DashboardTabTujuan,
+    form?: DashboardFormTransaksi,
+  ) => void;
+  sibuk?: boolean;
+}) {
+  const saldo = Number(piutang ?? 0);
+  const negatif = saldo < 0;
+
+  return (
+    <Card className="min-w-0">
+      <div>
+        <h3 className="text-base font-bold">Piutang / kas belum disetor</h3>
+        <p className="text-sm text-stone-600">Saldo 1050 per tanggal laporan</p>
+      </div>
+      <p
+        className={
+          negatif
+            ? 'mt-3 text-2xl font-bold text-red-800'
+            : 'mt-3 text-2xl font-bold text-emerald-900'
+        }
+        data-testid="saldo-piutang"
+      >
+        {formatRp(saldo)}
+      </p>
+      {negatif ? (
+        <p
+          role="alert"
+          data-testid="peringatan-piutang-negatif"
+          className="mt-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900"
+        >
+          Saldo piutang (1050) negatif — setoran pelunasan melebihi piutang yang
+          tercatat. Periksa Catat Piutang atau koreksi jurnal 1050.
+        </p>
+      ) : (
+        <p className="mt-1 text-sm text-stone-600">
+          {saldo > 0
+            ? 'Uang sudah diterima petugas tetapi belum disetor ke kas/bank.'
+            : 'Tidak ada kas petugas yang belum disetor per tanggal ini.'}
+        </p>
+      )}
+      <div className="mt-3">
+        <Button
+          variant="ghost"
+          disabled={sibuk}
+          onClick={() => onBukaTab('transaksi', 'CATAT_PIUTANG')}
+        >
+          Catat Piutang
         </Button>
       </div>
     </Card>
@@ -389,11 +465,11 @@ export function DashboardTab({
         if (r.saved) {
           // UI-A18: peringatan "media yang aman" cukup sekali di kartu ini
           // (kotak PeringatanBackupTidakTerenkripsi), jadi tidak diulang di sini.
-          setInfo(`Backup tersimpan: ${r.path}. Data aktif tidak berubah.`);
+          setInfo(`Backup tersimpan\n${r.path}. Data aktif tidak berubah.`);
         } else {
           // UI-A11: dialog file dibatalkan — jangan diam saja, operator perlu
           // tahu tidak ada file yang dibuat.
-          setInfo('Backup dibatalkan. Tidak ada file yang dibuat.');
+          setInfo('Backup dibatalkan.\nTidak ada file yang dibuat.');
         }
       } catch (e) {
         setErr(pesanError(e, PESAN_PROSES_GAGAL));
@@ -412,10 +488,10 @@ export function DashboardTab({
         const r = await api.backupLengkap();
         if (r.saved) {
           // UI-A18: peringatan "media yang aman" cukup sekali di kartu ini.
-          setInfo(`Backup lengkap tersimpan: ${r.path}. Data aktif tidak berubah.`);
+          setInfo(`Backup lengkap tersimpan\n${r.path}. Data aktif tidak berubah.`);
         } else {
           // UI-A11: dialog folder dibatalkan — tidak ada backup baru.
-          setInfo('Backup lengkap dibatalkan. Tidak ada file yang dibuat.');
+          setInfo('Backup lengkap dibatalkan.\nTidak ada file yang dibuat.');
         }
       } catch (e) {
         setErr(pesanError(e, PESAN_PROSES_GAGAL));
@@ -443,7 +519,7 @@ export function DashboardTab({
           onRestoreSelesai?.(pesan);
         } else {
           // UI-A11: dialog file dibatalkan — data aktif tidak disentuh.
-          setInfo('Pulihkan dibatalkan. Data aktif tidak berubah.');
+          setInfo('Pulihkan dibatalkan.\nData aktif tidak berubah.');
         }
       } catch (e) {
         setErr(pesanError(e, PESAN_PROSES_GAGAL));
@@ -469,7 +545,7 @@ export function DashboardTab({
           onRestoreSelesai?.(pesan);
         } else {
           // UI-A11: dialog folder dibatalkan — data aktif tidak disentuh.
-          setInfo('Pulihkan lengkap dibatalkan. Data aktif tidak berubah.');
+          setInfo('Pulihkan lengkap dibatalkan.\nData aktif tidak berubah.');
         }
       } catch (e) {
         setErr(pesanError(e, PESAN_PROSES_GAGAL));
@@ -625,6 +701,12 @@ export function DashboardTab({
 
             <KartuPinjamanDashboard
               pinjaman={data.pinjaman}
+              onBukaTab={onBukaTab}
+              sibuk={sibuk}
+            />
+
+            <KartuPiutangDashboard
+              piutang={data.piutang}
               onBukaTab={onBukaTab}
               sibuk={sibuk}
             />

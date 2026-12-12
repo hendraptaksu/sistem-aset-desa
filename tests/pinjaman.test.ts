@@ -83,7 +83,7 @@ function jurnalPencairan(
       keterangan: 'Pencairan pinjaman LPD',
       jenis: 'HUTANG',
     },
-    baris: [D('1001', nominal), K('2050', nominal)],
+    baris: [D('1014', nominal), K('2050', nominal)],
   });
   expect(hasil.tersimpan, hasil.errors.join(' ')).toBe(true);
 }
@@ -1015,5 +1015,65 @@ describe('T2.3 — pembayaran bunga saja', () => {
       bunga: RP(100_000),
       dibatalkan: false,
     });
+  });
+});
+
+// T-PJ14 — 5050 BIAYA LAIN-LAIN adalah akun denda, bukan akun bunga.
+// Memakainya sebagai akun bunga membuat denda terbaca sebagai bunga.
+describe('T-PJ14 — akun bunga 5050 ditolak', () => {
+  it('buatPinjaman menolak akun bunga 5050 dengan saran 5063 dan penjelasan denda', () => {
+    const db = dbKas();
+    const hasil = buatPinjaman(
+      db,
+      inputPinjaman({ akun_bunga: '5050' }),
+    );
+
+    expect(hasil.tersimpan).toBe(false);
+    expect(hasil.pinjaman).toBeUndefined();
+    const pesan = hasil.errors.join(' ');
+    expect(pesan).toContain('5050');
+    expect(pesan).toContain('5063');
+    expect(pesan).toMatch(/denda/i);
+    expect(
+      (db.prepare('SELECT COUNT(*) AS n FROM pinjaman').get() as { n: number }).n,
+    ).toBe(0);
+  });
+
+  it('buatPinjaman tetap menerima akun bunga normal 5063', () => {
+    const db = dbKas();
+    jurnalPencairan(db);
+    const hasil = buatPinjaman(db, inputPinjaman({ akun_bunga: '5063' }));
+
+    expect(hasil.tersimpan, hasil.errors.join(' ')).toBe(true);
+    expect(hasil.pinjaman?.akun_bunga).toBe('5063');
+  });
+
+  it('simpanPinjamanLpd menolak 5050 sebelum memposting jurnal pencairan', () => {
+    const db = dbKas();
+    const jurnalSebelum = (
+      db.prepare('SELECT COUNT(*) AS n FROM jurnal').get() as { n: number }
+    ).n;
+    const total = RP(3_000_000);
+
+    const hasil = simpanPinjamanLpd(db, {
+      mode: 'PENCAIRAN',
+      kreditur: 'LPD Uji',
+      tanggal: '2026-01-02',
+      akunKas: '1001',
+      akunBunga: '5050',
+      pokok: total,
+      tenor: 3,
+      angsuran: jadwal(total, 3, '2026-02-01'),
+    });
+
+    expect(hasil.tersimpan).toBe(false);
+    expect(hasil.errors.join(' ')).toMatch(/5050.*5063|5063.*5050/s);
+    expect(hasil.errors.join(' ')).toMatch(/denda/i);
+    expect(
+      (db.prepare('SELECT COUNT(*) AS n FROM jurnal').get() as { n: number }).n,
+    ).toBe(jurnalSebelum);
+    expect(
+      (db.prepare('SELECT COUNT(*) AS n FROM pinjaman').get() as { n: number }).n,
+    ).toBe(0);
   });
 });

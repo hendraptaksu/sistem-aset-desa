@@ -659,11 +659,65 @@ export function validasiBentukPembatalanPinjaman(
   return { ok: true, input: { id: id.nilai, alasan: alasan.nilai } };
 }
 
-export type BentukHapusPinjamanBerjalan = { id: string; alasan: string };
+/** T-PJ15: field eksplisit override periode tertutup (bukan `alasan` umum). */
+export type BentukKonfirmasiPeriodeTertutup = {
+  konfirmasiPeriodeTertutup?: boolean;
+  alasanPeriodeTertutup?: string;
+};
+
+function bacaKonfirmasiPeriodeTertutup(
+  nilai: Record<string, unknown>,
+): HasilBentuk<BentukKonfirmasiPeriodeTertutup> {
+  if (
+    nilai.konfirmasiPeriodeTertutup !== undefined &&
+    typeof nilai.konfirmasiPeriodeTertutup !== 'boolean'
+  )
+    return {
+      ok: false,
+      error: 'Konfirmasi koreksi periode tertutup harus bernilai true/false.',
+    };
+  const alasan = teksOpsional(
+    nilai.alasanPeriodeTertutup,
+    'Alasan koreksi periode tertutup',
+    1000,
+  );
+  if (!alasan.ok) return alasan;
+  return {
+    ok: true,
+    input: {
+      ...(nilai.konfirmasiPeriodeTertutup === true
+        ? { konfirmasiPeriodeTertutup: true }
+        : {}),
+      ...(alasan.nilai ? { alasanPeriodeTertutup: alasan.nilai } : {}),
+    },
+  };
+}
 
 /**
- * T-PJ01: normalisasi input `pinjaman:hapus` (hard delete pinjaman berjalan).
- * Alasan wajib agar penghapusan tetap dapat diaudit.
+ * T-PJ15: normalisasi opsi override periode tertutup di jalur IPC simpan
+ * pinjaman. Field opsional; tipe salah ditolak, bukan diabaikan diam-diam.
+ */
+export function validasiOpsiPeriodeTertutup(
+  nilai: unknown,
+): HasilBentuk<BentukKonfirmasiPeriodeTertutup> {
+  if (nilai === undefined || nilai === null) return { ok: true, input: {} };
+  if (!objek(nilai))
+    return { ok: false, error: 'Opsi konfirmasi periode tertutup tidak valid.' };
+  return bacaKonfirmasiPeriodeTertutup(nilai);
+}
+
+export type BentukHapusPinjamanBerjalan = {
+  id: string;
+  alasan: string;
+  konfirmasiSaldoAwal?: boolean;
+  konfirmasiPeriodeTertutup?: boolean;
+  alasanPeriodeTertutup?: string;
+};
+
+/**
+ * T-PJ01/T-PJ09: normalisasi input `pinjaman:hapus` (hard delete pinjaman
+ * berjalan). Alasan wajib agar penghapusan tetap dapat diaudit; konfirmasi
+ * Saldo Awal wajib dikirim eksplisit sebagai boolean bila operator mencentang.
  */
 export function validasiBentukHapusPinjamanBerjalan(
   nilai: unknown,
@@ -678,7 +732,265 @@ export function validasiBentukHapusPinjamanBerjalan(
   if (!alasan.ok) return alasan;
   if (alasan.nilai.length < 5)
     return { ok: false, error: 'Alasan penghapusan wajib diisi minimal 5 karakter.' };
-  return { ok: true, input: { id: id.nilai, alasan: alasan.nilai } };
+  if (
+    nilai.konfirmasiSaldoAwal !== undefined &&
+    typeof nilai.konfirmasiSaldoAwal !== 'boolean'
+  )
+    return {
+      ok: false,
+      error: 'Konfirmasi Saldo Awal harus bernilai true/false.',
+    };
+  const periode = bacaKonfirmasiPeriodeTertutup(nilai);
+  if (!periode.ok) return periode;
+  return {
+    ok: true,
+    input: {
+      id: id.nilai,
+      alasan: alasan.nilai,
+      ...(nilai.konfirmasiSaldoAwal === true
+        ? { konfirmasiSaldoAwal: true }
+        : {}),
+      ...periode.input,
+    },
+  };
+}
+
+export type BentukInfoHapusPinjaman = { id: string };
+
+/**
+ * T-PJ09: normalisasi input `pinjaman:info-hapus` (baca-saja) untuk modal
+ * konfirmasi hapus berjalan. Hanya ID; tidak ada data yang ditulis.
+ */
+export function validasiBentukInfoHapusPinjaman(
+  nilai: unknown,
+): HasilBentuk<BentukInfoHapusPinjaman> {
+  if (!objek(nilai))
+    return { ok: false, error: 'Data pinjaman tidak lengkap.' };
+  const id = teksOpsional(nilai.id, 'ID pinjaman', 200);
+  if (!id.ok) return id;
+  if (!id.nilai)
+    return { ok: false, error: 'Pinjaman yang diperiksa wajib dipilih.' };
+  return { ok: true, input: { id: id.nilai } };
+}
+
+export type BentukKoreksiJadwalPinjaman = {
+  id: string;
+  alasan: string;
+  konfirmasiPeriodeTertutup?: boolean;
+  alasanPeriodeTertutup?: string;
+  jadwal: {
+    ke: number;
+    jatuh_tempo: string;
+    pokok: number;
+    bunga: number;
+    catatan: string;
+  }[];
+};
+
+/**
+ * T-PJ08: normalisasi input `pinjaman:koreksi-jadwal`. Validasi ini hanya
+ * memeriksa bentuk/tipe aman; guard bisnis (baris terkunci, sisa pokok, tanggal
+ * minimal, total pokok) tetap ditegakkan repository di main.
+ */
+export function validasiBentukKoreksiJadwalPinjaman(
+  nilai: unknown,
+): HasilBentuk<BentukKoreksiJadwalPinjaman> {
+  if (!objek(nilai))
+    return { ok: false, error: 'Data koreksi jadwal pinjaman tidak lengkap.' };
+  const id = teksOpsional(nilai.id, 'ID pinjaman', 200);
+  if (!id.ok) return id;
+  if (!id.nilai)
+    return { ok: false, error: 'Pinjaman yang dikoreksi wajib dipilih.' };
+
+  const alasan = teksOpsional(nilai.alasan, 'Alasan koreksi', 1000);
+  if (!alasan.ok) return alasan;
+  if (alasan.nilai.length < 5)
+    return { ok: false, error: 'Alasan koreksi wajib diisi minimal 5 karakter.' };
+
+  const periode = bacaKonfirmasiPeriodeTertutup(nilai);
+  if (!periode.ok) return periode;
+
+  if (!Array.isArray(nilai.jadwal))
+    return { ok: false, error: 'Jadwal koreksi tidak lengkap.' };
+  if (nilai.jadwal.length === 0)
+    return { ok: false, error: 'Jadwal koreksi wajib berisi minimal satu baris.' };
+  if (nilai.jadwal.length > 360)
+    return { ok: false, error: 'Jadwal koreksi maksimal 360 baris.' };
+
+  const jadwal: BentukKoreksiJadwalPinjaman['jadwal'] = [];
+  for (let i = 0; i < nilai.jadwal.length; i += 1) {
+    const it = nilai.jadwal[i];
+    const label = `Jadwal koreksi baris ${i + 1}`;
+    if (!objek(it)) return { ok: false, error: `${label}: data tidak valid.` };
+
+    const ke = it.ke;
+    if (typeof ke !== 'number' || !Number.isSafeInteger(ke) || ke <= 0)
+      return {
+        ok: false,
+        error: `${label}: nomor ke harus bilangan bulat lebih dari 0.`,
+      };
+
+    const jatuhTempo = teksOpsional(
+      it.jatuh_tempo ?? it.jatuhTempo,
+      'Jatuh tempo',
+      10,
+    );
+    if (!jatuhTempo.ok) return jatuhTempo;
+    if (!tanggalKalenderValid(jatuhTempo.nilai))
+      return {
+        ok: false,
+        error: `${label}: tanggal jatuh tempo tidak valid (YYYY-MM-DD).`,
+      };
+
+    const pokok = it.pokok;
+    if (typeof pokok !== 'number' || !Number.isSafeInteger(pokok) || pokok < 0)
+      return {
+        ok: false,
+        error: `${label}: pokok harus bilangan bulat ≥ 0 (satuan sen).`,
+      };
+    const bunga = it.bunga;
+    if (typeof bunga !== 'number' || !Number.isSafeInteger(bunga) || bunga < 0)
+      return {
+        ok: false,
+        error: `${label}: bunga harus bilangan bulat ≥ 0 (satuan sen).`,
+      };
+
+    const catatan = teksOpsional(it.catatan, `${label}: catatan`, 500);
+    if (!catatan.ok) return catatan;
+
+    jadwal.push({
+      ke,
+      jatuh_tempo: jatuhTempo.nilai,
+      pokok,
+      bunga,
+      catatan: catatan.nilai,
+    });
+  }
+
+  return {
+    ok: true,
+    input: { id: id.nilai, alasan: alasan.nilai, ...periode.input, jadwal },
+  };
+}
+
+export type BentukKoreksiHeaderPinjaman = {
+  id: string;
+  alasan: string;
+  sisaPokokBaru: number;
+  kreditur?: string;
+  catatan?: string;
+  /** T-PJ14: akun bunga pengganti (tanpa 5050); guard bisnis di repository. */
+  akunBunga?: string;
+  jadwal?: {
+    ke: number;
+    jatuh_tempo: string;
+    pokok: number;
+    bunga: number;
+    catatan: string;
+  }[];
+  konfirmasiPeriodeTertutup?: boolean;
+  alasanPeriodeTertutup?: string;
+  konfirmasiUbahHeader?: boolean;
+};
+
+/**
+ * T-PJ11: normalisasi input `pinjaman:koreksi-header`. Validasi ini hanya
+ * memeriksa bentuk/tipe aman; guard bisnis (BERJALAN, baris terkunci, sisa
+ * pokok, total jadwal, outstanding, periode tertutup) tetap ditegakkan
+ * repository di main. `jadwal` opsional; bila ada, bentuk barisnya memakai
+ * aturan T-PJ08 yang sama.
+ */
+export function validasiBentukKoreksiHeaderPinjaman(
+  nilai: unknown,
+): HasilBentuk<BentukKoreksiHeaderPinjaman> {
+  if (!objek(nilai))
+    return { ok: false, error: 'Data koreksi header pinjaman tidak lengkap.' };
+  const id = teksOpsional(nilai.id, 'ID pinjaman', 200);
+  if (!id.ok) return id;
+  if (!id.nilai)
+    return { ok: false, error: 'Pinjaman yang dikoreksi wajib dipilih.' };
+
+  const alasan = teksOpsional(nilai.alasan, 'Alasan koreksi', 1000);
+  if (!alasan.ok) return alasan;
+  if (alasan.nilai.length < 5)
+    return { ok: false, error: 'Alasan koreksi wajib diisi minimal 5 karakter.' };
+
+  const sisaPokokBaru = nilai.sisaPokokBaru;
+  if (
+    typeof sisaPokokBaru !== 'number' ||
+    !Number.isSafeInteger(sisaPokokBaru) ||
+    sisaPokokBaru <= 0
+  )
+    return {
+      ok: false,
+      error: 'Sisa pokok baru harus bilangan bulat lebih dari 0 (satuan sen).',
+    };
+
+  const kreditur = teksOpsional(nilai.kreditur, 'Nama kreditur', 200);
+  if (!kreditur.ok) return kreditur;
+  if (
+    nilai.kreditur !== undefined &&
+    nilai.kreditur !== null &&
+    !kreditur.nilai
+  )
+    return { ok: false, error: 'Nama kreditur tidak boleh kosong.' };
+
+  const catatan = teksOpsional(nilai.catatan, 'Catatan pinjaman', 1000);
+  if (!catatan.ok) return catatan;
+
+  const akunBunga = teksOpsional(
+    nilai.akunBunga ?? nilai.akun_bunga,
+    'Akun bunga',
+    20,
+  );
+  if (!akunBunga.ok) return akunBunga;
+
+  if (
+    nilai.konfirmasiUbahHeader !== undefined &&
+    typeof nilai.konfirmasiUbahHeader !== 'boolean'
+  )
+    return {
+      ok: false,
+      error: 'Konfirmasi ubah header harus bernilai true/false.',
+    };
+
+  const periode = bacaKonfirmasiPeriodeTertutup(nilai);
+  if (!periode.ok) return periode;
+
+  let jadwal: BentukKoreksiHeaderPinjaman['jadwal'];
+  if (nilai.jadwal !== undefined && nilai.jadwal !== null) {
+    const bentukJadwal = validasiBentukKoreksiJadwalPinjaman({
+      id: id.nilai,
+      alasan: alasan.nilai,
+      jadwal: nilai.jadwal,
+      ...periode.input,
+    });
+    if (!bentukJadwal.ok) return bentukJadwal;
+    jadwal = bentukJadwal.input.jadwal;
+  }
+
+  return {
+    ok: true,
+    input: {
+      id: id.nilai,
+      alasan: alasan.nilai,
+      sisaPokokBaru,
+      ...(nilai.kreditur !== undefined && nilai.kreditur !== null
+        ? { kreditur: kreditur.nilai }
+        : {}),
+      ...(nilai.catatan !== undefined && nilai.catatan !== null
+        ? { catatan: catatan.nilai }
+        : {}),
+      ...(nilai.akunBunga !== undefined || nilai.akun_bunga !== undefined
+        ? { akunBunga: akunBunga.nilai }
+        : {}),
+      ...(jadwal ? { jadwal } : {}),
+      ...periode.input,
+      ...(nilai.konfirmasiUbahHeader === true
+        ? { konfirmasiUbahHeader: true }
+        : {}),
+    },
+  };
 }
 
 // ---------------------------------------------------------------------------

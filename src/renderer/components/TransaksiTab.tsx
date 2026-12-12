@@ -90,7 +90,7 @@ const KARTU_JENIS: KartuJenis[] = [
   {
     id: 'CATAT_PIUTANG',
     label: 'Catat Piutang',
-    keterangan: 'Pendapatan belum dibayar',
+    keterangan: 'Diterima petugas, belum disetor',
     Icon: FileText,
   },
   {
@@ -818,7 +818,7 @@ export function BatalkanJurnalModal({
     try {
       await batalkanJurnal(jurnal, alasan, konfirmasi);
       onSelesai(
-        `Transaksi ${jurnal.no_bukti || 'tanpa nomor bukti'} dibatalkan. Jurnal balik sudah dibuat dan jurnal asli tetap tersimpan.`,
+        `Transaksi ${jurnal.no_bukti || 'tanpa nomor bukti'} dibatalkan.\nJurnal balik sudah dibuat dan jurnal asli tetap tersimpan.`,
       );
     } catch (e) {
       if (isPerluKonfirmasi(e) && !konfirmasi) {

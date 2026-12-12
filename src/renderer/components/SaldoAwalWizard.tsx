@@ -459,7 +459,7 @@ export function SaldoAwalWizard({
         setPesanKonfirmasi(null);
         setErrorKonfirmasi(null);
         onSukses(
-          `Saldo awal ${formatTanggal(tanggal)} dikoreksi — jurnal lama tetap tersimpan di audit; jurnal penyesuaian baru ${formatRp(total)} (${res.jurnal.no_bukti || 'tanpa nomor bukti'}) tercatat.`,
+          `Saldo awal ${formatTanggal(tanggal)} dikoreksi\njurnal lama tetap tersimpan di audit; jurnal penyesuaian baru ${formatRp(total)} (${res.jurnal.no_bukti || 'tanpa nomor bukti'}) tercatat.`,
         );
       } else {
         const res = await api.saldoAwalPosting(form, {
@@ -474,7 +474,7 @@ export function SaldoAwalWizard({
         setPesanKonfirmasi(null);
         setErrorKonfirmasi(null);
         onSukses(
-          `Saldo awal ${formatTanggal(tanggal)} tersimpan — satu jurnal seimbang ${formatRp(total)} (${res.jurnal.no_bukti || 'tanpa nomor bukti'}).`,
+          `Saldo awal ${formatTanggal(tanggal)} tersimpan\nsatu jurnal seimbang ${formatRp(total)} (${res.jurnal.no_bukti || 'tanpa nomor bukti'}).`,
         );
       }
     } catch (e) {

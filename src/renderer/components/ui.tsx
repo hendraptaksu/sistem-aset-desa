@@ -19,9 +19,17 @@ export function Card({ children, className }: { children: ReactNode; className?:
   return <div className={clsx('rounded-xl border bg-white p-5 shadow-sm', className)}>{children}</div>;
 }
 
-export function Field({ label, children }: { label: string; children: ReactNode }) {
+export function Field({
+  label,
+  children,
+  className,
+}: {
+  label: string;
+  children: ReactNode;
+  className?: string;
+}) {
   return (
-    <label className="block">
+    <label className={clsx('block', className)}>
       <span className="mb-1 block text-sm font-medium text-stone-600">{label}</span>
       {children}
     </label>
@@ -36,14 +44,17 @@ export const RING_FOKUS =
 export const RING_FOKUS_GELAP =
   'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300 focus-visible:ring-offset-2 focus-visible:ring-offset-emerald-950';
 
-const inputCls = `w-full rounded-lg border border-stone-300 bg-white px-3 py-2 text-[15px] focus:border-emerald-600 focus:outline-none ${RING_FOKUS}`;
+const inputDasar = `w-full rounded-lg border border-stone-300 bg-white px-3 text-[15px] focus:border-emerald-600 focus:outline-none ${RING_FOKUS}`;
+
+/** Tinggi tetap agar input dan select yang berdampingan sejajar persis. */
+const inputCls = `${inputDasar} h-10 py-2`;
 
 export function TextInput(props: React.InputHTMLAttributes<HTMLInputElement>) {
   return <input {...props} className={clsx(inputCls, props.className)} />;
 }
 
 export function TextArea(props: React.TextareaHTMLAttributes<HTMLTextAreaElement>) {
-  return <textarea {...props} className={clsx(inputCls, 'min-h-[4.5rem]', props.className)} />;
+  return <textarea {...props} className={clsx(inputDasar, 'min-h-[4.5rem] py-2', props.className)} />;
 }
 
 export function Select(props: React.SelectHTMLAttributes<HTMLSelectElement>) {
@@ -456,28 +467,42 @@ const MAX_DIGIT_RUPIAH = 13;
 const MAX_PANJANG_INPUT = 20;
 
 /** Cari pemisah desimal pada teks nominal.
- * - Koma/titik diikuti 1–2 digit di akhir → desimal.
- * - Koma diikuti 3+ digit setelah titik ribuan → desimal tidak valid; potong 2 digit.
- * - Koma diikuti 3 digit tanpa titik ribuan → pemisah ribuan (paste `100,000`).
- * - Koma di akhir dipertahankan agar desimal bisa diketik bertahap. */
+ * Titik adalah pemisah ribuan gaya Indonesia, jadi titik TIDAK dibaca sebagai
+ * desimal kecuali teks jelas memakai gaya AS (koma ribuan mendahului titik,
+ * mis. `1,500.50`, atau bilangan diawali `0.`). Tanpa aturan ini, menghapus
+ * satu digit dari `2.000.000` menghasilkan `2.000.00` yang salah dibaca
+ * sebagai `2.000,00` sehingga digit berikutnya terkunci di dua desimal.
+ * - Koma di akhir dipertahankan agar desimal bisa diketik bertahap.
+ * - Koma diikuti 1–2 digit → desimal.
+ * - Koma diikuti 3+ digit setelah titik ribuan → desimal dipotong 2 digit.
+ * - Koma diikuti 3 digit tanpa titik ribuan → pemisah ribuan (paste `100,000`). */
 function cariDesimal(bersih: string): { index: number; frac: string } | null {
   if (bersih.endsWith(',')) {
     return { index: bersih.length - 1, frac: '' };
   }
-  const pendek = /([.,])(\d{1,2})$/.exec(bersih);
-  if (pendek) return { index: pendek.index, frac: pendek[2]! };
-  const panjang = /([.,])(\d{3,})$/.exec(bersih);
-  if (panjang) {
-    const index = panjang.index;
-    const sebelum = bersih.slice(0, index);
-    // Desimal lebih dari 2 digit: pertahankan dua digit pertama.
-    if (panjang[1] === ',' && sebelum.includes('.')) {
-      return { index, frac: panjang[2]!.slice(0, 2) };
-    }
-    if (panjang[1] === '.' && sebelum.includes(',')) {
-      return { index, frac: panjang[2]!.slice(0, 2) };
+
+  const koma = bersih.lastIndexOf(',');
+  const titik = bersih.lastIndexOf('.');
+
+  // Koma desimal gaya Indonesia: `1.500,50`, `1500,5`, `1500,505` → `50`.
+  if (koma > titik) {
+    const frac = bersih.slice(koma + 1);
+    if (frac.length <= 2) return { index: koma, frac };
+    // Lebih dari 2 digit hanya dipotong bila ada titik ribuan sebelumnya;
+    // tanpa titik, koma dibaca sebagai pemisah ribuan gaya AS (`100,000`).
+    return titik >= 0 ? { index: koma, frac: frac.slice(0, 2) } : null;
+  }
+
+  // Titik desimal gaya AS hanya bila koma ribuan mendahuluinya (`1,500.50`).
+  if (titik > koma) {
+    const frac = bersih.slice(titik + 1);
+    // `0.05` tetap dibaca desimal; titik setelah angka lain = pemisah ribuan.
+    if (koma >= 0 || (titik === 1 && bersih.startsWith('0'))) {
+      return { index: titik, frac: frac.slice(0, 2) };
     }
   }
+
+  // Titik lainnya = pemisah ribuan; tidak ada desimal.
   return null;
 }
 
@@ -485,7 +510,10 @@ function cariDesimal(bersih: string): { index: number; frac: string } | null {
  * - '150000' → { tampil: '150.000', sen: 15_000_000 }
  * - '1.500,50' → { tampil: '1.500,50', sen: 150_050 }
  * - '100,000' → { tampil: '100.000', sen: 10_000_000 } (paste gaya AS)
- * - '1.500,505' → { tampil: '1.500,50', sen: 150_050 } (desimal >2 digit dipotong) */
+ * - '1.500,505' → { tampil: '1.500,50', sen: 150_050 } (desimal >2 digit dipotong)
+ * - '2.000.00' → { tampil: '200.000', sen: 20_000_000 } (sisa hapus digit:
+ *   titik tetap ribuan, bukan desimal)
+ * - '2.000,00' → { tampil: '2.000', sen: 200_000 } (desimal nol disembunyikan) */
 export function parseCurrencyInput(teks: string): { tampil: string; sen: number } {
   const bersih = teks.replace(/[^\d.,]/g, '');
   if (bersih === '') return { tampil: '', sen: 0 };
@@ -498,7 +526,10 @@ export function parseCurrencyInput(teks: string): { tampil: string; sen: number 
 
   const rupiah = Number(digit);
   const sen = rupiah * 100 + Number((frac + '00').slice(0, 2));
-  const tampil = desimal ? `${rpInput.format(rupiah)},${frac}` : rpInput.format(rupiah);
+  // Desimal nol (`2.000,00`, `2000.00`) tidak ditampilkan agar isian tetap
+  // bersih; pecahan sungguhan (`2.000,50`) dipertahankan.
+  const tampil =
+    desimal && frac !== '00' ? `${rpInput.format(rupiah)},${frac}` : rpInput.format(rupiah);
   return { tampil, sen };
 }
 

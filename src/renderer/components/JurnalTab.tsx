@@ -803,7 +803,7 @@ function KoreksiModal({
         konfirmasiPeringatan: konfirmasi,
       });
       onSelesai(
-        `Jurnal balik untuk ${jurnal.no_bukti || 'tanpa nomor bukti'} tersimpan. Jurnal asli tetap ada.`,
+        `Jurnal balik untuk ${jurnal.no_bukti || 'tanpa nomor bukti'} tersimpan.\nJurnal asli tetap ada.`,
       );
     } catch (e) {
       if (isPerluKonfirmasi(e) && !konfirmasi) {
@@ -850,7 +850,7 @@ function KoreksiModal({
       );
       onSelesai(
         `Koreksi tersimpan: jurnal balik ${labelJurnal(hasil.reversal)} + ` +
-          `jurnal pengganti ${labelJurnal(hasil.jurnalBaru)}. Jurnal asli tetap ada.`,
+          `jurnal pengganti ${labelJurnal(hasil.jurnalBaru)}.\nJurnal asli tetap ada.`,
       );
     } catch (e) {
       if (isPerluKonfirmasi(e) && !konfirmasi) {

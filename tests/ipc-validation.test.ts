@@ -6,6 +6,7 @@
 import { describe, expect, it } from 'vitest';
 import { COA, type CoaTipe } from '../src/db/coa.js';
 import {
+  PESAN_BENTUK_JURNAL_PIUTANG,
   JENIS_JURNAL,
   tanggalKalenderValid,
   validasiJurnal,
@@ -20,6 +21,7 @@ import {
   validasiBentukPanjarClose,
   validasiBentukPanjarSerah,
   validasiBentukPembatalanPertanggungjawabanPanjar,
+  validasiBentukKoreksiHeaderPinjaman,
   validasiBentukSaldoAwal,
   validasiBentukTransaksiInput,
   validasiCutoffLaporan,
@@ -166,7 +168,7 @@ describe('P0-4 — akun & jenis akun', () => {
     // Pasangan yang benar untuk tiap jenis tidak menghasilkan error jenis.
     expect(jalankan({ header: { jenis: 'TRANSFER' }, baris: pasangan('1029', '1001') }).boleh).toBe(true);
     expect(jalankan({ header: { jenis: 'PANJAR' }, baris: pasangan('1040', '1001') }).boleh).toBe(true);
-    expect(jalankan({ header: { jenis: 'PIUTANG' }, baris: pasangan('1050', '1001') }).boleh).toBe(true);
+    expect(jalankan({ header: { jenis: 'PIUTANG' }, baris: pasangan('1050', '4005') }).boleh).toBe(true);
     expect(jalankan({ header: { jenis: 'HUTANG' }, baris: pasangan('1001', '2050') }).boleh).toBe(true);
     expect(jalankan({ header: { jenis: 'HUTANG' }, baris: pasangan('1001', '2060') }).boleh).toBe(true);
   });
@@ -212,6 +214,71 @@ describe('P0-4 — akun & jenis akun', () => {
     expect(JENIS_JURNAL).toContain('REVERSAL');
     const asing = jalankan({ header: { jenis: 'NGARANG' as JurnalJenis } });
     expect(pesan(asing)).toMatch(/Jenis jurnal tidak dikenal/);
+  });
+});
+
+describe('T-PT05 — bentuk jurnal PIUTANG ditegakkan di backend', () => {
+  const piutang = (baris: JurnalBarisInput[]) =>
+    jalankan({ header: { jenis: 'PIUTANG' }, baris });
+
+  it('menerima bentuk Catat Piutang D 1050 / K pendapatan', () => {
+    const hasil = piutang(pasangan('1050', '4005'));
+    expect(hasil.errors).toEqual([]);
+    expect(hasil.boleh).toBe(true);
+    expect(hasil.peringatan).toEqual([]);
+  });
+
+  it('menolak lawan non-PENDAPATAN: modal 3000, pinjaman 2050, dan panjar 1040', () => {
+    for (const lawan of ['3000', '2050', '1040']) {
+      const hasil = piutang(pasangan('1050', lawan));
+      expect(hasil.boleh, lawan).toBe(false);
+      expect(pesan(hasil), lawan).toMatch(/harus bertipe PENDAPATAN/);
+      expect(pesan(hasil), lawan).toContain(PESAN_BENTUK_JURNAL_PIUTANG);
+    }
+  });
+
+  it('menolak kredit 1050 dan jurnal tanpa sisi debit 1050', () => {
+    const kredit = piutang(pasangan('1050', '1050'));
+    expect(kredit.boleh).toBe(false);
+    expect(pesan(kredit)).toMatch(/tidak boleh mengkredit akun 1050/);
+    expect(pesan(kredit)).toContain(PESAN_BENTUK_JURNAL_PIUTANG);
+
+    const tanpaDebit = piutang(pasangan('1001', '1050'));
+    expect(tanpaDebit.boleh).toBe(false);
+    expect(pesan(tanpaDebit)).toMatch(/wajib mendebit akun 1050/);
+    expect(pesan(tanpaDebit)).toMatch(/tidak boleh mengkredit akun 1050/);
+  });
+
+  it('menolak akun PENDAPATAN yang berada di sisi debit', () => {
+    const hasil = piutang([
+      { akun_kode: '1050', debit: 100_000, kredit: 0 },
+      { akun_kode: '4005', debit: 50_000, kredit: 0 },
+      { akun_kode: '4050', debit: 0, kredit: 150_000 },
+    ]);
+    expect(hasil.boleh).toBe(false);
+    expect(pesan(hasil)).toMatch(/Baris 2: akun 4005.*harus berada di sisi kredit/);
+    expect(pesan(hasil)).toContain(PESAN_BENTUK_JURNAL_PIUTANG);
+  });
+
+  it('tidak mengubah jalur UMUM untuk koreksi 1050 data lama', () => {
+    const hasil = jalankan({ header: { jenis: 'UMUM' }, baris: pasangan('1050', '3000') });
+    expect(hasil.errors).toEqual([]);
+    expect(hasil.boleh).toBe(true);
+  });
+
+  it('menegakkan bentuk TERIMA/BAYAR bila memakai 1050', () => {
+    expect(jalankan({ header: { jenis: 'TERIMA' }, baris: pasangan('1001', '1050') }).boleh).toBe(true);
+
+    const terimaSalah = jalankan({
+      header: { jenis: 'TERIMA' },
+      baris: pasangan('1050', '4005'),
+    });
+    expect(terimaSalah.boleh).toBe(false);
+    expect(pesan(terimaSalah)).toMatch(/Terima Uang yang memakai 1050/);
+
+    const bayar = jalankan({ header: { jenis: 'BAYAR' }, baris: pasangan('5000', '1050') });
+    expect(bayar.boleh).toBe(false);
+    expect(pesan(bayar)).toMatch(/Jurnal Bayar tidak boleh memakai akun 1050/);
   });
 });
 
@@ -837,6 +904,134 @@ describe('AUD2-03 — validasi bentuk koreksi pertanggungjawaban panjar', () => 
     ];
     for (const [nilai, pola] of cases) {
       const hasil = validasiBentukPembatalanPertanggungjawabanPanjar(nilai);
+      expect(hasil.ok, String(nilai)).toBe(false);
+      if (!hasil.ok) expect(hasil.error).toMatch(pola);
+    }
+  });
+});
+
+describe('T-PJ11 — validasi bentuk koreksi header pinjaman', () => {
+  it('menerima input lengkap dan meneruskan field opsional yang dikenal', () => {
+    const hasil = validasiBentukKoreksiHeaderPinjaman({
+      id: 'p-1',
+      alasan: 'Salah ketik sisa pokok saat input',
+      sisaPokokBaru: 9_000_000,
+      kreditur: 'LPD Baru',
+      catatan: 'catatan baru',
+      konfirmasiPeriodeTertutup: true,
+      alasanPeriodeTertutup: 'disetujui bendesa',
+      konfirmasiUbahHeader: true,
+      jadwal: [
+        {
+          ke: 2,
+          jatuh_tempo: '2026-02-01',
+          pokok: 1_000_000,
+          bunga: 50_000,
+          catatan: 'baris',
+        },
+      ],
+      propertiTidakDikenal: 'diabaikan',
+    });
+    expect(hasil.ok).toBe(true);
+    if (hasil.ok)
+      expect(hasil.input).toEqual({
+        id: 'p-1',
+        alasan: 'Salah ketik sisa pokok saat input',
+        sisaPokokBaru: 9_000_000,
+        kreditur: 'LPD Baru',
+        catatan: 'catatan baru',
+        konfirmasiPeriodeTertutup: true,
+        alasanPeriodeTertutup: 'disetujui bendesa',
+        konfirmasiUbahHeader: true,
+        jadwal: [
+          {
+            ke: 2,
+            jatuh_tempo: '2026-02-01',
+            pokok: 1_000_000,
+            bunga: 50_000,
+            catatan: 'baris',
+          },
+        ],
+      });
+  });
+
+  it('menerima input minimal tanpa jadwal dan field opsional', () => {
+    const hasil = validasiBentukKoreksiHeaderPinjaman({
+      id: 'p-1',
+      alasan: 'Salah ketik sisa pokok',
+      sisaPokokBaru: 1_000_000,
+    });
+    expect(hasil.ok).toBe(true);
+    if (hasil.ok)
+      expect(hasil.input).toEqual({
+        id: 'p-1',
+        alasan: 'Salah ketik sisa pokok',
+        sisaPokokBaru: 1_000_000,
+      });
+  });
+
+  it('menolak bentuk yang tidak aman', () => {
+    const cases: [unknown, RegExp][] = [
+      [null, /tidak lengkap/i],
+      [{}, /wajib dipilih/i],
+      [
+        { id: 'p-1', alasan: 'sala', sisaPokokBaru: 1_000_000 },
+        /minimal 5/i,
+      ],
+      [
+        { id: 'p-1', alasan: 'Alasan valid', sisaPokokBaru: 0 },
+        /lebih dari 0/i,
+      ],
+      [
+        { id: 'p-1', alasan: 'Alasan valid', sisaPokokBaru: 1.5 },
+        /bilangan bulat/i,
+      ],
+      [
+        {
+          id: 'p-1',
+          alasan: 'Alasan valid',
+          sisaPokokBaru: 1_000_000,
+          kreditur: '   ',
+        },
+        /kreditur.*kosong/i,
+      ],
+      [
+        {
+          id: 'p-1',
+          alasan: 'Alasan valid',
+          sisaPokokBaru: 1_000_000,
+          konfirmasiUbahHeader: 'ya',
+        },
+        /true\/false/i,
+      ],
+      [
+        {
+          id: 'p-1',
+          alasan: 'Alasan valid',
+          sisaPokokBaru: 1_000_000,
+          jadwal: [
+            {
+              ke: 1,
+              jatuh_tempo: '2026-02-01',
+              pokok: -1,
+              bunga: 0,
+            },
+          ],
+        },
+        /pokok/i,
+      ],
+      [
+        {
+          id: 'p-1',
+          alasan: 'Alasan valid',
+          sisaPokokBaru: 1_000_000,
+          jadwal: [],
+        },
+        /minimal satu baris/i,
+      ],
+    ];
+    for (const [nilai, pola] of cases) {
+      const hasil = validasiBentukKoreksiHeaderPinjaman(nilai);
       expect(hasil.ok, String(nilai)).toBe(false);
       if (!hasil.ok) expect(hasil.error).toMatch(pola);
     }
