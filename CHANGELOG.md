@@ -6,6 +6,14 @@ ini **2.3.0**, dirilis 2026-12-12.
 
 ## [Unreleased]
 
+### Dihapus
+
+- **Paket portable Windows** tidak lagi dibangun dan tidak lagi diunggah ke
+  rilis. Rilis kini hanya berisi installer NSIS, `latest.yml`, dan blockmap,
+  sehingga lokasi data dan alur pembaruan otomatis tunggal. Build portable lama
+  tetap bisa dibuka tetapi tidak didukung; panduan migrasi ke installer ada di
+  `docs/panduan-portable.md`.
+
 ## [2.3.0] — 2026-12-12
 
 Rilis ini menambahkan **pembaruan otomatis di aplikasi** untuk versi installer

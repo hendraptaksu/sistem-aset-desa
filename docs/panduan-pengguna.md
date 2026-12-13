@@ -10,7 +10,7 @@ jurnal, jadi tidak ada saldo atau laba yang “disimpan mati”.
 
 > Dokumen pendamping:
 > - `docs/panduan-pemeriksaan.md` — untuk akuntan pendamping.
-> - `docs/panduan-portable.md` — lokasi data installer vs portable dan cara pindah laptop.
+> - `docs/panduan-portable.md` — lokasi data dan cara pindah laptop.
 
 ---
 
@@ -786,9 +786,9 @@ Catatan:
 
 - Pembaruan memerlukan **koneksi internet**. Bila gagal, banner menampilkan
   pesan yang bisa dicoba lagi; pembukuan tetap berjalan normal.
-- Versi **portable tidak mendukung pembaruan otomatis**. Unduh installer/exe
-  portable terbaru dari halaman rilis lalu ganti file lamanya (lihat
-  `panduan-portable.md`).
+- Paket **portable lama** tidak mendukung pembaruan otomatis. Pindahkan datanya
+  ke versi installer (lihat `panduan-portable.md`), lalu ikuti pembaruan
+  otomatis seperti biasa.
 - Jangan menutup paksa aplikasi saat proses **Memasang…** berjalan.
 
 ## 5. Kunci periode tahunan
@@ -918,9 +918,10 @@ memulihkan database dari file tersebut: manifest tidak ada, tidak ada validasi
 manifest, dan aplikasi meminta konfirmasi tambahan. Jalur **Backup Lengkap →
 Pulihkan Lengkap** tetap yang paling aman.
 
-**Cara portable:** tutup aplikasi, lalu salin **seluruh folder portable**
-(file `.exe`, `data`, `backups`) ke flashdisk/laptop baru. Jangan hanya
-menyalin file `.exe`.
+**Bila masih memakai paket portable lama:** paket portable tidak lagi dirilis.
+Tutup aplikasi, lalu salin folder `data` (dan `backups`) dari folder portable ke
+`%APPDATA%\Keuangan Pura Dalem Puri\`, pasang installer versi terbaru, dan buka
+aplikasi. Rincian ada di `panduan-portable.md`.
 
 ---
 
@@ -996,8 +997,7 @@ perlu mengatur ukuran kertas manual.
 | Laporan tidak berubah setelah input | Pastikan tanggal jurnal masuk rentang/cut-off laporan, lalu muat ulang laporan. |
 | Angka kas berbeda dengan uang fisik | Periksa Buku Besar akun kas, cari jurnal yang salah, lalu gunakan **Koreksi** (bukan hapus). |
 | Restore berhenti di tengah | Jangan tutup aplikasi. Tunggu; bila gagal, aplikasi otomatis memakai data lama dan menampilkan pesan. |
-| Portable dipindah ke laptop lain tetapi data kosong | Yang disalin hanya `.exe`. Salin seluruh folder portable (`data`, `backups`). |
-| Aplikasi portable tidak bisa menulis | Jangan taruh di folder read-only seperti `Program Files` atau folder jaringan. Pindahkan ke folder biasa, mis. `D:\Keuangan Pura`. |
+| Masih memakai paket portable lama | Paket portable tidak lagi dirilis. Pindahkan folder `data` ke `%APPDATA%\Keuangan Pura Dalem Puri\`, lalu pasang installer terbaru (lihat `panduan-portable.md`). |
 | Komputer mati saat input | Buka aplikasi lagi; data yang sudah tersimpan ada di `pura.db`, data yang belum ditekan Simpan tidak tersimpan. |
 
 Bila masalah tidak selesai: **jangan menghapus `pura.db`**. Backup dulu file

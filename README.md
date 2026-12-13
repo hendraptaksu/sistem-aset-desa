@@ -7,7 +7,7 @@ angka turunan yang disimpan mati.
 
 - **Versi:** 2.3.0
 - **Teknologi:** Electron + React + TypeScript + SQLite (`better-sqlite3`)
-- **Platform:** Windows (installer NSIS dan portable); dev juga bisa di macOS/Linux
+- **Platform:** Windows (installer NSIS); dev juga bisa di macOS/Linux
 - **Data:** satu file `pura.db` per instalasi
 
 > **Status: POC / pra-produksi.** Aplikasi sudah dipakai untuk pengujian dan
@@ -158,7 +158,7 @@ npm run typecheck  # TypeScript tanpa emit
 npm run db:reset-dev  # pindahkan DB dev lama ke data/backups/pre-reset-<waktu>.db, buat DB v2 baru
 npm run build      # build main/preload/renderer ke out/
 npm run dist       # build + paket installer untuk OS saat ini
-npm run dist:win   # build + installer NSIS & portable Windows (paling aman di Windows/CI)
+npm run dist:win   # build + installer NSIS Windows (paling aman di Windows/CI)
 ```
 
 Untuk development, salin `.env.example` menjadi `.env` lalu sesuaikan. Env hanya
@@ -173,11 +173,10 @@ Nama folder mengikuti `productName`: **Keuangan Pura Dalem Puri**.
 | Mode | Database | Backup internal |
 |---|---|---|
 | Installer Windows | `%APPDATA%\Keuangan Pura Dalem Puri\data\pura.db` | `%APPDATA%\Keuangan Pura Dalem Puri\data\backups` |
-| Portable Windows | `<folder exe>\data\pura.db` | `<folder exe>\backups` |
 | Dev (`PURA_DB`) | path dari `PURA_DB`, contoh `./data/pura-dev.db` | `backups` di samping database |
 
 Lokasi persis selalu bisa dilihat di **Pengaturan → Lokasi Data & Backup**.
-Rincian ada di `docs/panduan-portable.md`.
+Rincian ada di `docs/panduan-portable.md` (termasuk migrasi dari paket portable lama).
 
 ### Backup dan restore
 
@@ -327,7 +326,7 @@ Panduan pendukung:
 
 - `docs/panduan-pengguna.md` — panduan operator harian.
 - `docs/panduan-pemeriksaan.md` — panduan akuntan/pemeriksa.
-- `docs/panduan-portable.md` — installer vs portable dan pindah laptop.
+- `docs/panduan-portable.md` — lokasi data, migrasi dari portable lama, dan pindah laptop.
 - `docs/hardening-electron.md` — single-instance, CSP, dan keamanan window.
 - `docs/debugging.md` — smoke test, debug Electron, dan data terisolasi.
 - `docs/template-cetak.md` — tata letak cetak, pratinjau, dan Simpan PDF.

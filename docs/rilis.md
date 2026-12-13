@@ -5,7 +5,7 @@ installer Windows. Signing bersifat **opsional tetapi sangat disarankan**;
 build tanpa sertifikat tetap berjalan, hanya akan memicu peringatan SmartScreen.
 
 - **Diperbarui:** 2026-12-12
-- **Target utama:** Windows (NSIS installer + portable)
+- **Target utama:** Windows (NSIS installer)
 - **Aset:** `build/icon.png`, `build/icon.ico`, `build/icon.icns`
 
 ---
@@ -138,22 +138,25 @@ npm run build
 ```
 
 `npm run dist:win` membutuhkan Windows atau wine dan **diuji di CI Windows**
-(`build-win`). Artefak yang diharapkan: `dist/*.exe` (NSIS dan portable) serta
-`dist/*.yml`. Periksa bahwa installer memakai icon baru dan, bila secret
-signing diisi, tanda tangan valid seperti langkah 2.6.
+(`build-win`). Artefak yang diharapkan: `dist/*.exe` (NSIS), `dist/latest.yml`,
+dan `dist/*.blockmap`. Periksa bahwa installer memakai icon baru dan, bila
+secret signing diisi, tanda tangan valid seperti langkah 2.6.
 
-Nama artefak sengaja **tanpa spasi** (`KeuanganPuraDalemPuri-Setup-<versi>.exe`
-dan `KeuanganPuraDalemPuri-<versi>-portable.exe`) karena GitHub mengubah spasi
-pada nama asset menjadi titik, sedangkan `latest.yml` harus menunjuk nama yang
-sama agar pembaruan otomatis tidak 404.
+Paket **portable sudah tidak dibangun lagi**. Build hanya menghasilkan satu
+installer supaya alur pembaruan otomatis dan lokasi data tunggal. Pengguna
+portable lama dimigrasikan sesuai `docs/panduan-portable.md`.
+
+Nama artefak sengaja **tanpa spasi** (`KeuanganPuraDalemPuri-Setup-<versi>.exe`)
+karena GitHub mengubah spasi pada nama asset menjadi titik, sedangkan
+`latest.yml` harus menunjuk nama yang sama agar pembaruan otomatis tidak 404.
 
 ---
 
 ## 4. Pembaruan otomatis di aplikasi (`electron-updater`)
 
 Versi installer (NSIS) bisa memperbarui dirinya sendiri: pengguna menekan
-**Unduh update** lalu **Pasang & mulai ulang** di banner aplikasi. Versi
-portable **tidak** mendukung pembaruan otomatis.
+**Unduh update** lalu **Pasang & mulai ulang** di banner aplikasi. Paket
+portable tidak lagi dirilis dan tidak mendukung pembaruan otomatis.
 
 ### Cara kerja
 

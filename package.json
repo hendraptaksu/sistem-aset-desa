@@ -81,8 +81,7 @@
     "win": {
       "icon": "build/icon.ico",
       "target": [
-        "nsis",
-        "portable"
+        "nsis"
       ]
     },
     "mac": {
@@ -101,9 +100,6 @@
       "createStartMenuShortcut": true,
       "shortcutName": "Keuangan Pura Dalem Puri",
       "artifactName": "KeuanganPuraDalemPuri-Setup-${version}.${ext}"
-    },
-    "portable": {
-      "artifactName": "KeuanganPuraDalemPuri-${version}-portable.${ext}"
     }
   }
 }

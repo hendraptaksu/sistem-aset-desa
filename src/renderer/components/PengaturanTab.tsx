@@ -812,8 +812,8 @@ export function PengaturanTab({
         <h2 className="mb-1 text-lg font-bold">Lokasi Data &amp; Backup</h2>
         <p className="mb-3 text-sm text-stone-600">
           Lokasi di bawah adalah lokasi yang benar-benar dipakai aplikasi ini.
-          Versi portable menyimpan data di folder aplikasi; versi installer
-          menyimpannya di folder data pengguna Windows.
+          Versi installer menyimpan data di folder data pengguna Windows; build
+          portable lama menyimpannya di folder aplikasi.
         </p>
         <ErrorBox msg={errLokasi} />
         {!lokasi && !errLokasi && (

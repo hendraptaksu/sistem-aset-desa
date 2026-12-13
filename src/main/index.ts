@@ -379,7 +379,7 @@ async function siapkanUpdate(lokasiAktif: LokasiData): Promise<void> {
   }
   if (lokasiAktif.mode === 'PORTABLE') {
     tidakDidukung(
-      'Versi portable tidak mendukung pembaruan otomatis. Unduh versi terbaru dari halaman rilis.',
+      'Paket portable sudah tidak dirilis. Pasang installer versi terbaru dari halaman rilis.',
     );
     return;
   }

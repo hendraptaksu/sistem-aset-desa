@@ -22,6 +22,11 @@ Aturan umum:
 > alat SQLite biasa. Simpan laptop dan media backup di tempat aman, dan gunakan
 > enkripsi disk bila tersedia.
 
+> **Paket portable tidak lagi dirilis.** Mulai rilis setelah v2.3.0, hanya
+> installer NSIS yang dibangun. Paket portable lama tetap bisa dibuka, tetapi
+> tidak menerima pembaruan otomatis dan tidak lagi didukung. Ikuti bagian 3.1
+> untuk memindahkan datanya ke versi installer.
+
 ---
 
 ## 1. Versi installer (NSIS)
@@ -49,11 +54,11 @@ backup rutin.
 
 ---
 
-## 2. Versi portable
+## 2. Paket portable lama (tidak lagi dirilis)
 
-Build portable menetapkan environment `PORTABLE_EXECUTABLE_DIR` ke folder tempat
-file `.exe` portable dijalankan. Aplikasi memakai folder itu sebagai rumah data,
-sehingga seluruh data ikut pindah bila foldernya disalin:
+Build portable lama menetapkan environment `PORTABLE_EXECUTABLE_DIR` ke folder
+tempat file `.exe` portable dijalankan. Aplikasi memakai folder itu sebagai
+rumah data, sehingga seluruh data ikut pindah bila foldernya disalin:
 
 | Isi | Lokasi |
 |---|---|
@@ -67,15 +72,14 @@ sehingga seluruh data ikut pindah bila foldernya disalin:
 - Database: `D:\Keuangan Pura Dalem Puri\data\pura.db`
 - Backup: `D:\Keuangan Pura Dalem Puri\backups`
 
-Nama file portable mengikuti `artifactName` di `package.json`, misalnya
+Build portable lama memakai nama file seperti
 `KeuanganPuraDalemPuri-2.3.0-portable.exe`.
 
 ### Hal penting tentang portable
 
-- **Tidak ada pembaruan otomatis** untuk versi portable. Saat ada versi baru,
-  unduh file portable terbaru dari halaman rilis, tutup aplikasi, lalu ganti
-  file `.exe` lama. Jangan hapus folder `data` dan `backups` — keduanya berisi
-  pembukuan Anda.
+- **Tidak ada pembaruan otomatis** untuk build portable lama, dan build ini
+  tidak lagi dirilis. Pindahkan datanya ke versi installer (bagian 3.1); jangan
+  menunggu file portable baru di halaman rilis.
 - Taruh folder portable di lokasi yang **bisa ditulis**, misalnya
   `D:\Keuangan Pura Dalem Puri` atau flashdisk. Jangan di `Program Files`,
   folder Windows, atau folder jaringan yang read-only — aplikasi tidak akan bisa
@@ -92,19 +96,25 @@ Nama file portable mengikuti `artifactName` di `package.json`, misalnya
 
 ## 3. Pindah laptop atau flashdisk
 
-### 3.1 Portable → laptop lain / USB
+### 3.1 Portable lama → installer
 
-1. Tutup aplikasi sampai benar-benar keluar.
-2. Salin **seluruh folder portable** (file `.exe` + `data` + `backups`) ke
-   flashdisk/laptop baru.
-3. Jalankan `.exe` dari folder hasil salinan.
-4. Buka **Pengaturan → Lokasi Data & Backup** dan pastikan lokasinya menunjuk
-   folder baru.
-5. Periksa beberapa jurnal dan **Neraca Saldo**.
+1. Tutup aplikasi portable sampai benar-benar keluar.
+2. Buat folder `%APPDATA%\Keuangan Pura Dalem Puri` bila belum ada.
+3. Salin folder `data` (berisi `pura.db`) dan `backups` dari folder portable ke
+   folder tersebut.
+4. Pasang installer versi terbaru dan buka aplikasi.
+5. Buka **Pengaturan → Lokasi Data & Backup**; mode harus **Installer** dan
+   folder data menunjuk `%APPDATA%\Keuangan Pura Dalem Puri\data`.
+6. Periksa beberapa jurnal dan **Neraca Saldo**. Setelah cocok, folder portable
+   lama boleh dihapus.
 
 Jangan menyalin folder saat aplikasi masih berjalan, karena database memakai
 mode WAL (`pura.db-wal`/`pura.db-shm`). Menutup aplikasi lebih dulu membuat
 seluruh transaksi tertulis ke `pura.db`.
+
+Alternatif yang sama amannya: di portable lama buka **Dashboard → Backup
+Lengkap**, simpan foldernya, lalu di installer baru gunakan **Pulihkan
+Lengkap**.
 
 ### 3.2 Installer → laptop baru
 
@@ -176,7 +186,7 @@ Operator produksi tidak perlu mengubah `PURA_DB`.
 
 1. Buka **Pengaturan → Lokasi Data & Backup**.
 2. Baca **Mode**:
-   - **Portable** → data di folder exe, seperti tabel bagian 2.
+   - **Portable (build lama)** → data di folder exe, seperti tabel bagian 2.
    - **Installer** → data di `%APPDATA%\Keuangan Pura Dalem Puri`, seperti
      bagian 1.
    - **Pengembangan (PURA_DB)** → hanya untuk dev/test.
